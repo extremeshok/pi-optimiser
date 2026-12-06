@@ -75,6 +75,21 @@ jobs:
           ( cd dist && sha256sum "pi-optimiser-${REF_NAME}.sh" \
             > "pi-optimiser-${REF_NAME}.sh.sha256" )
 
+      - name: Build Debian package
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          expected="${REF_NAME#v}"
+          expected="${expected%%-*}"
+          printf 'DEB_VERSION=%s\n' "$expected" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc
+          chmod +x scripts/build-deb.sh
+          scripts/build-deb.sh "dist/pi-optimiser_${expected}_all.deb"
+          dpkg-deb --info "dist/pi-optimiser_${expected}_all.deb"
+          dpkg-deb --contents "dist/pi-optimiser_${expected}_all.deb"
+          ( cd dist && sha256sum -c "pi-optimiser_${expected}_all.deb.sha256" )
+
       - name: Upload release artefacts
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
         with:
@@ -84,3 +99,5 @@ jobs:
           files: |
             dist/pi-optimiser-${{ github.ref_name }}.sh
             dist/pi-optimiser-${{ github.ref_name }}.sh.sha256
+            dist/pi-optimiser_${{ env.DEB_VERSION }}_all.deb
+            dist/pi-optimiser_${{ env.DEB_VERSION }}_all.deb.sha256

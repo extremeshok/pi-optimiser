@@ -59,9 +59,9 @@ jobs:
           ./pi-optimiser.sh --version
           ./pi-optimiser.sh --list-tasks
 
-      - name: Build and verify release bundle
+      - name: Build and verify release bundle and .deb
         run: |
-          chmod +x scripts/build-bundle.sh
+          chmod +x scripts/build-bundle.sh scripts/build-deb.sh
           scripts/build-bundle.sh
           # Bundle must run standalone (no lib/ dependency).
           tmp=$(mktemp -d)
@@ -70,3 +70,12 @@ jobs:
           "$tmp/pi-optimiser-bundle.sh" --list-tasks | wc -l
           bash -n "$tmp/pi-optimiser-bundle.sh"
           shellcheck --severity=warning --shell=bash "$tmp/pi-optimiser-bundle.sh"
+          # Build and inspect the native Debian package.
+          scripts/build-deb.sh
+          deb_ver=$(sed -n 's/^SCRIPT_VERSION="\([^"]*\)".*/\1/p' pi-optimiser.sh | head -1)
+          deb_path="dist/pi-optimiser_${deb_ver}_all.deb"
+          test -f "$deb_path"
+          test -f "${deb_path}.sha256"
+          ( cd dist && sha256sum -c "pi-optimiser_${deb_ver}_all.deb.sha256" )
+          dpkg-deb --info "$deb_path"
+          dpkg-deb --contents "$deb_path"

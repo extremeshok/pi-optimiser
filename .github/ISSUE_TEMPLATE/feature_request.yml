@@ -1,0 +1,84 @@
+name: Feature or hardware support request
+description: Propose a new optimisation task, CLI flag, profile, or Raspberry Pi hardware tweak.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        pi-optimiser focuses on safe, idempotent, reversible system tuning on stock
+        Raspberry Pi OS. Describe the target hardware, exact configuration mechanism,
+        and rollback behaviour below.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem and proposed behaviour
+      description: What capability should be added, and what workload or pain point does it solve?
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: target_models
+    attributes:
+      label: Target Raspberry Pi models
+      description: Select every model this proposal applies to.
+      options:
+        - label: Raspberry Pi 5
+        - label: Raspberry Pi 500 / 500+
+        - label: Compute Module 5 (CM5)
+        - label: Raspberry Pi 4 / 400 / CM4
+        - label: Raspberry Pi 3
+        - label: Raspberry Pi Zero 2 W
+        - label: All supported models
+
+  - type: dropdown
+    id: target_os
+    attributes:
+      label: Target Raspberry Pi OS versions
+      options:
+        - Both Trixie (Debian 13) and Bookworm (Debian 12)
+        - Raspberry Pi OS Trixie (Debian 13) only
+        - Raspberry Pi OS Bookworm (Debian 12) only
+    validations:
+      required: true
+
+  - type: textarea
+    id: mechanism
+    attributes:
+      label: Exact configuration, sysctl, or package mechanism
+      description: Specify the exact files (`/boot/firmware/config.txt`, `cmdline.txt`, `/etc/sysctl.d/`, systemd units), overlays, EEPROM keys, or Debian packages involved.
+      placeholder: |
+        - File / package: ...
+        - Setting / command: ...
+        - Suggested CLI flag or profile inclusion: ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reboot_required
+    attributes:
+      label: Reboot requirement
+      description: Does this change require a reboot to take effect?
+      options:
+        - Yes -- reboot required
+        - No -- takes effect immediately
+        - Depends / unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, idempotency, and rollback considerations
+      description: Could this affect bootability, remote SSH access, display output, or power stability? How should `backup_file` and `--undo` revert it?
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Upstream documentation or hardware test notes
+      description: Optional links to Raspberry Pi firmware docs, kernel parameters, or test results on real hardware.
+    validations:
+      required: false

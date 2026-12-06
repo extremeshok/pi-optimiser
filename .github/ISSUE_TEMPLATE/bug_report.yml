@@ -1,0 +1,97 @@
+name: Bug report
+description: Report a bug, task failure, or Raspberry Pi hardware compatibility issue.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please provide enough system context to reproduce the issue.
+        Redact any private hostnames, SSH keys, or credentials before submitting.
+
+  - type: dropdown
+    id: pi_model
+    attributes:
+      label: Raspberry Pi model
+      description: Select the hardware model where the issue occurred.
+      options:
+        - Raspberry Pi 5
+        - Raspberry Pi 500 / 500+
+        - Compute Module 5 (CM5)
+        - Raspberry Pi 4 / 400 / CM4
+        - Raspberry Pi 3
+        - Raspberry Pi Zero 2 W
+        - Other (specify in reproduction steps)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os_version
+    attributes:
+      label: Operating system
+      description: Select your Raspberry Pi OS release (check with `cat /etc/os-release`).
+      options:
+        - Raspberry Pi OS Trixie (Debian 13) 64-bit
+        - Raspberry Pi OS Bookworm (Debian 12) 64-bit
+        - Raspberry Pi OS 32-bit
+        - Other Debian-based distribution (specify below)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: pi-optimiser version
+      description: Output of `pi-optimiser --version` (or `./pi-optimiser.sh --version`).
+      placeholder: "pi-optimiser 9.8.0"
+    validations:
+      required: true
+
+  - type: input
+    id: command
+    attributes:
+      label: Command and flags used
+      description: Exact invocation (plus install method, such as `.deb`, bundle, or git checkout).
+      placeholder: "sudo pi-optimiser --profile server --dry-run"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps and expected vs actual behaviour
+      description: Describe what you ran, what you expected to happen, and what happened instead.
+      placeholder: |
+        1. Run `sudo pi-optimiser --only ...`
+        2. Expected: ...
+        3. Actual: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: report_output
+    attributes:
+      label: Output of `sudo pi-optimiser --report`
+      description: Read-only hardware, OS, and task state diagnostic report.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: log_excerpt
+    attributes:
+      label: Relevant `/var/log/pi-optimiser.log` excerpt
+      description: Paste the failing task lines and surrounding context (redact any sensitive values).
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I searched existing issues and discussions to avoid duplicates.
+          required: true
+        - label: I redacted any private keys, tokens, or sensitive host details from attached logs.
+          required: true

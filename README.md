@@ -1,5 +1,7 @@
 # pi-optimiser
 
+**Raspberry Pi OS (Bookworm & Trixie) optimizer and hardening tool for Pi 5, Pi 500+, CM5, Pi 4, and Pi Zero 2.**
+
 [![ShellCheck](https://github.com/extremeshok/pi-optimiser/actions/workflows/shellcheck.yml/badge.svg)](https://github.com/extremeshok/pi-optimiser/actions/workflows/shellcheck.yml)
 [![Integration](https://github.com/extremeshok/pi-optimiser/actions/workflows/integration.yml/badge.svg)](https://github.com/extremeshok/pi-optimiser/actions/workflows/integration.yml)
 [![Release](https://img.shields.io/github/v/release/extremeshok/pi-optimiser)](https://github.com/extremeshok/pi-optimiser/releases)
@@ -7,17 +9,28 @@
 
 Set up a Raspberry Pi faster, safer, and with less guesswork.
 
-`pi-optimiser` is a menu-driven post-install setup tool for **Raspberry Pi OS (Bookworm/Trixie or newer, 64-bit)**. It helps you harden SSH, tune storage, configure networking, install common packages and services, and apply firmware or boot changes from one guided terminal workflow. New users can follow the menu. Advanced users still get profiles, CLI flags, dry runs, snapshots, undo, and repeatable automation.
+`pi-optimiser` is a menu-driven post-install setup tool for **Raspberry Pi OS (Bookworm/Trixie or newer, 64-bit)**. It helps you harden SSH, tune storage, configure networking, install common packages and services, and apply firmware or boot changes from one guided terminal workflow. New users can follow the menu or generate a custom command in the [Interactive Command & Config Builder](https://extremeshok.github.io/pi-optimiser/). Advanced users still get profiles, CLI flags, unified `--diff` previews, dry runs, snapshots, undo, and repeatable automation.
 
-[Quick Start](#quick-start) | [Watch Demo](docs/media/pi-optimiser-demo.gif) | [Menu Workflow](#menu-driven-workflow) | [Advanced CLI](#advanced-cli--automation)
+[Interactive Command & Config Builder](https://extremeshok.github.io/pi-optimiser/) | [Quick Start](#quick-start) | [Try Safely First](#try-safely-first-read-only) | [Compare](#why-pi-optimiser-vs-raspi-config-dietpi-or-ansible) | [Watch Demo](docs/media/pi-optimiser-demo.gif) | [Menu Workflow](#menu-driven-workflow) | [Advanced CLI](#advanced-cli--automation)
 
 ![pi-optimiser main menu](docs/media/main-menu.png)
 
 ## Why People Use It
 - **Menu first, flags second**: the default experience is a guided `whiptail` flow instead of a wall of shell options.
 - **Useful changes in one pass**: storage, security, packages, networking, display, services, and firmware tuning are grouped into one workflow.
-- **Safer than ad-hoc tweaking**: dry runs, per-task state, backup journals, snapshots, and undo reduce the risk of hand-editing system files.
+- **Safer than ad-hoc tweaking**: read-only `--report`, unified `--diff` previews, dry runs, per-task state, backup journals, snapshots, and undo reduce the risk of hand-editing system files.
 - **Built for real Raspberry Pi deployments**: Pi 5, CM5, Pi 500/500+, Pi 4/CM4/400, Pi 3, and Pi Zero 2 are first-class targets, with hardware-aware defaults, Raspberry Pi OS Bookworm/Trixie support, and preflight checks.
+
+## Why `pi-optimiser` vs `raspi-config`, DietPi, or Ansible?
+
+| Capability | `pi-optimiser` | `raspi-config` | DietPi | Ansible |
+|------------|----------------|----------------|--------|---------|
+| **OS compatibility** | Keeps stock **Raspberry Pi OS** (Bookworm & Trixie, Desktop or Lite) | Stock Raspberry Pi OS | Requires flashing the separate DietPi OS image | Any Linux, but requires an external control host and playbooks |
+| **Interactive + repeatable** | Guided `whiptail` TUI saves `/etc/pi-optimiser/config.yaml`, plus 4 profiles, CLI flags, and [web builder](https://extremeshok.github.io/pi-optimiser/) | Interactive menu + `nonint` commands; no declarative config file | Menu + pre-boot `dietpi.txt` | Declarative YAML playbooks only; no local menu |
+| **Unified `--diff` boot preview** | Built-in `--diff` prints `diff -u` for `/boot/firmware/config.txt` & `cmdline.txt` before touching disk | None | None | `--check --diff` available only after authoring roles |
+| **Backup journals, `--undo`, & `--snapshot`** | Per-task backups + JSON journals (`--undo <task>`) and fail-closed `--snapshot` / `--restore` archives | Manual rollback | Full-filesystem `dietpi-backup`; no per-task file undo | Manual rollback handlers |
+| **Pi 5 & Debian 13 (Trixie) coverage** | Native `rpi-swap` + `dphys-swapfile`, Wayland `labwc` (`swayidle`), 4K pages (`kernel8.img`), NVMe boot (`0xf416` + `PCIE_PROBE=1`), CM5 fan guard, live PMIC watts | Basic hardware/locale toggles | Custom OS stack with partial Pi OS parity | You maintain every Trixie/Pi 5 change yourself |
+| **Security & server hardening** | Lockout-safe SSH (`--ssh-key-only`), UFW with auto-detected SSH/VPN ports, SHA-256-verified `omniban`, hardened sysctl, `earlyoom`, Prometheus metrics | Basic SSH enable/disable | Optional software installers | DIY or third-party roles |
 
 ## Common Use Cases
 - **Headless server / homelab node**: start with `server` for hardened SSH, firewall, the omniban ban manager, DNS cache, node exporter, smartmontools, and LED-off defaults.
@@ -36,35 +49,26 @@ Set up a Raspberry Pi faster, safer, and with less guesswork.
 
 ## Quick Start
 
-**One-liner install (recommended):**
+Prefer to assemble your exact flags or `config.yaml` visually first? Open the **[Interactive Command & Config Builder](https://extremeshok.github.io/pi-optimiser/)** (zero external dependencies, hardware-aware for Pi 5 / CM5 / Pi 500+ / Pi 4 / Pi Zero 2).
+
+**Debian package install (`.deb`):**
+```bash
+curl -fsSLO https://github.com/extremeshok/pi-optimiser/releases/latest/download/pi-optimiser_9.8.0_all.deb
+sudo apt install ./pi-optimiser_9.8.0_all.deb
+```
+Installs `/usr/sbin/pi-optimiser`, `/etc/logrotate.d/pi-optimiser`, bash/zsh completions, and the manpage cleanly through `apt`.
+
+**One-liner install (self-updating layout):**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/extremeshok/pi-optimiser/master/install.sh | sudo bash
 ```
 Pin a specific release by exporting `PI_OPTIMISER_REF=vX.Y.Z`
-(e.g. `PI_OPTIMISER_REF=v9.4.0 curl … | sudo -E bash`) to freeze
+(e.g. `PI_OPTIMISER_REF=v9.8.0 curl … | sudo -E bash`) to freeze
 the ref the installer and later `--update` runs track.
 
 The bootstrap installs into `/opt/pi-optimiser/releases/<id>/`, flips
 the `current` symlink, and drops a launcher at
-`/usr/local/sbin/pi-optimiser`. After install:
-```bash
-sudo pi-optimiser
-```
-
-![pi-optimiser terminal demo](docs/media/pi-optimiser-demo.gif)
-
-When you choose **Apply**, the TUI writes `/etc/pi-optimiser/config.yaml`
-automatically. That saved config becomes the repeatable input for later
-batch runs, for example:
-```bash
-sudo pi-optimiser --no-tui --config /etc/pi-optimiser/config.yaml --yes
-```
-
-That opens the guided menu on a normal interactive terminal. For a
-quick read-only overview instead, run:
-```bash
-sudo pi-optimiser --report
-```
+`/usr/local/sbin/pi-optimiser`.
 
 **Single-file bundle (no install):**
 Download `pi-optimiser-<version>.sh` from the GitHub release page and
@@ -77,6 +81,81 @@ sudo ./pi-optimiser.sh
 ```
 Or `sudo ./pi-optimiser.sh --migrate` to promote the checkout to an
 installed layout under `/opt/pi-optimiser/`.
+
+### Try safely first (read-only)
+
+Before modifying a single file on your Pi, inspect live hardware telemetry and preview proposed boot-file edits with zero side effects.
+
+**1. Inspect hardware, kernel page size, NUMA nodes, and Pi 5 PMIC power:**
+```bash
+sudo pi-optimiser --report
+```
+Example output on a Raspberry Pi 5 running Raspberry Pi OS Trixie:
+```text
+pi-optimiser — Current State (2026-12-06 08:30)
+------------------------------------------------------------
+System
+  Model            Raspberry Pi 5 Model B Rev 1.0
+  Pi gen           5
+  Kernel           6.12.25+rpt-rpi-2712
+  Arch             aarch64
+  Page size        16384 (16K)
+  NUMA nodes       8
+  RAM              8051 MB
+  Boot device      /dev/nvme0n1p2
+
+Runtime
+  Throttle         0x0
+  SoC temp         47.8'C
+  CPU governor     performance
+  PMIC power       2.47 W (EXT5V: 5.14 V, BATT: 2.98 V)
+  Swap             /dev/zram0 2.4G 12M
+
+Tasks
+  State schema     v2
+  Registry         68 registered / 0 completed / 0 failed / 68 pending
+------------------------------------------------------------
+```
+
+**2. Preview exact `/boot/firmware/config.txt` and `cmdline.txt` changes without writing:**
+```bash
+sudo pi-optimiser --diff --profile server
+```
+```diff
+=== would edit: /boot/firmware/config.txt ===
+--- /boot/firmware/config.txt (current)
++++ /boot/firmware/config.txt (proposed)
+@@ -44,6 +44,14 @@
+ [all]
+-dtoverlay=vc4-kms-v3d
++dtoverlay=vc4-kms-v3d,no-liftoff
++disable_overscan=1
++dtparam=act_led_trigger=none
++dtparam=act_led_activelow=off
++dtparam=eth_led0=4
++dtparam=eth_led1=4
++
++[pi5]
++dtparam=pwr_led_trigger=default-on
++dtparam=pwr_led_activelow=off
+```
+You can also run `sudo pi-optimiser --dry-run --profile server` to see every task that would execute, or `sudo pi-optimiser --self-test` to check every task's hardware preconditions read-only.
+
+### Launch the menu or apply non-interactively
+
+After install, open the guided menu on an interactive terminal:
+```bash
+sudo pi-optimiser
+```
+
+![pi-optimiser terminal demo](docs/media/pi-optimiser-demo.gif)
+
+When you choose **Apply**, the TUI writes `/etc/pi-optimiser/config.yaml`
+automatically. That saved config becomes the repeatable input for later
+batch runs, for example:
+```bash
+sudo pi-optimiser --no-tui --config /etc/pi-optimiser/config.yaml --yes
+```
 
 Typical first-run flow:
 1. Run `sudo pi-optimiser`.
@@ -91,6 +170,8 @@ Helpful commands:
   per-task version drift (`CURRENT` vs `RAN`).
 - `sudo pi-optimiser --dry-run` – show which active tasks would rerun,
   including task-source upgrades where `CURRENT` differs from `RAN`.
+- `sudo pi-optimiser --diff --profile server` – print unified diffs for
+  proposed `config.txt` / `cmdline.txt` edits with zero writes.
 - `sudo pi-optimiser --list-tasks` – see available tasks.
 - `sudo pi-optimiser --list-profiles` – what each profile enables.
 - `sudo pi-optimiser --report` – human-readable overview of system

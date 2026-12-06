@@ -1,0 +1,3763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pi-optimiser v9.8.0 — Interactive Command &amp; config.yaml Builder for Raspberry Pi OS</title>
+  <meta name="description" content="Interactive command and config.yaml builder for pi-optimiser v9.8.0. Menu-driven setup, hardening, and tuning for Raspberry Pi OS (Bookworm &amp; Trixie) with unified --diff previews, snapshots, and per-task --undo.">
+  <meta name="theme-color" content="#0b1017">
+  <meta property="og:title" content="pi-optimiser v9.8.0 — Command &amp; config.yaml Builder">
+  <meta property="og:description" content="Build safe --diff previews, CLI commands, and declarative config.yaml files for Raspberry Pi 5, CM5, Pi 500+, Pi 4, and Pi Zero 2 W.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://extremeshok.github.io/pi-optimiser/">
+  <style>
+    :root {
+      --bg: #0b1017;
+      --bg-elev: #0f1620;
+      --card: #121923;
+      --card-hover: #17202d;
+      --code-bg: #080c12;
+      --border: #1f2a3a;
+      --border-strong: #2d3d54;
+      --text: #f1f5f9;
+      --text-secondary: #9fb0c7;
+      --text-muted: #6c7f99;
+      --crimson: #c51a4a;
+      --crimson-bright: #e0295c;
+      --crimson-soft: rgba(197, 26, 74, 0.14);
+      --crimson-border: rgba(197, 26, 74, 0.45);
+      --emerald: #22c55e;
+      --emerald-soft: rgba(34, 197, 94, 0.12);
+      --emerald-border: rgba(34, 197, 94, 0.38);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.13);
+      --amber-border: rgba(245, 158, 11, 0.40);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+      --danger: #f87171;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 14% -4%, rgba(197, 26, 74, 0.14), transparent 60%),
+        radial-gradient(700px 360px at 88% 0%, rgba(34, 197, 94, 0.07), transparent 58%),
+        var(--bg);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button, input, select {
+      font: inherit;
+      color: inherit;
+    }
+
+    code, pre {
+      font-family: var(--font-mono);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Top Navigation & Hero */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 16, 23, 0.86);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 58px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-size: 1rem;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--crimson), #8f1135);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 14px rgba(197, 26, 74, 0.35);
+      flex-shrink: 0;
+    }
+
+    .version-pill {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: #ff7ba0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .nav-link:hover {
+      color: var(--text);
+      background: var(--card);
+      border-color: var(--border);
+    }
+
+    .nav-link svg {
+      width: 14px;
+      height: 14px;
+      opacity: 0.8;
+    }
+
+    .hero {
+      padding: 30px 0 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .hero-grid {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .hero-copy {
+      max-width: 780px;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--emerald);
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(1.65rem, 3vw, 2.35rem);
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+    }
+
+    .hero-sub {
+      margin: 0;
+      font-size: 1rem;
+      color: var(--text-secondary);
+      max-width: 720px;
+    }
+
+    .hero-sub code {
+      font-size: 0.9em;
+      color: var(--text);
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+
+    .hero-stats {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .stat-chip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      min-width: 112px;
+    }
+
+    .stat-num {
+      font-family: var(--font-mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text);
+      display: block;
+    }
+
+    .stat-label {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    /* Main Builder Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr);
+      gap: 24px;
+      padding: 26px 0 40px;
+      align-items: start;
+    }
+
+    .builder-col {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      min-width: 0;
+    }
+
+    .step-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .step-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: #ff85a8;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .step-hint {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    /* Model Grid */
+    .model-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .choice-btn {
+      text-align: left;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 13px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.08s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+    }
+
+    .choice-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--card-hover);
+    }
+
+    .choice-btn:focus-visible,
+    .tab-btn:focus-visible,
+    .action-btn:focus-visible,
+    .seg-btn:focus-visible,
+    .group-toggle:focus-visible {
+      outline: 2px solid var(--crimson-bright);
+      outline-offset: 2px;
+    }
+
+    .choice-btn.active {
+      border-color: var(--crimson);
+      background: linear-gradient(180deg, rgba(197, 26, 74, 0.16), rgba(197, 26, 74, 0.06));
+      box-shadow: inset 0 0 0 1px rgba(197, 26, 74, 0.35);
+    }
+
+    .choice-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-weight: 650;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    .choice-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    .choice-tag {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .choice-btn.active .choice-tag {
+      background: rgba(197, 26, 74, 0.25);
+      color: #ff9ab6;
+    }
+
+    .model-banner {
+      margin-top: 12px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      display: block;
+      line-height: 1.45;
+    }
+
+    .model-banner strong {
+      color: var(--text);
+    }
+
+    /* Profile Grid */
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 9px;
+    }
+
+    .profile-btn {
+      padding: 11px 10px;
+    }
+
+    .profile-btn .choice-head {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+
+    .profile-name {
+      font-family: var(--font-mono);
+      font-size: 0.81rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* Filter Bar */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1 1 240px;
+    }
+
+    .search-wrap svg {
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px 8px 34px;
+      font-size: 0.86rem;
+      color: var(--text);
+      transition: border-color 0.15s ease;
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--crimson);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .mini-btn {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+
+    .mini-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+      background: var(--card-hover);
+    }
+
+    /* Option Groups */
+    .groups-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .opt-group {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-elev);
+      overflow: hidden;
+    }
+
+    .group-toggle {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.015);
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .opt-group.collapsed .group-toggle {
+      border-bottom-color: transparent;
+    }
+
+    .group-toggle:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .group-title-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 650;
+      font-size: 0.93rem;
+    }
+
+    .group-title-left svg {
+      width: 16px;
+      height: 16px;
+      color: var(--crimson-bright);
+      flex-shrink: 0;
+    }
+
+    .group-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .group-count {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text-muted);
+    }
+
+    .group-count.has-active {
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: #ff8aad;
+    }
+
+    .chevron {
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      transition: transform 0.16s ease;
+    }
+
+    .opt-group.collapsed .chevron {
+      transform: rotate(-90deg);
+    }
+
+    .group-body {
+      padding: 12px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .opt-group.collapsed .group-body {
+      display: none;
+    }
+
+    /* Individual Option Cards */
+    .opt-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .opt-item.span-2 {
+      grid-column: span 2;
+    }
+
+    .opt-item:hover:not(.is-disabled) {
+      border-color: var(--border-strong);
+    }
+
+    .opt-item.is-active {
+      border-color: rgba(197, 26, 74, 0.55);
+      background: linear-gradient(180deg, rgba(197, 26, 74, 0.08), var(--card));
+    }
+
+    .opt-item.is-disabled {
+      opacity: 0.52;
+      background: #0d131c;
+    }
+
+    .opt-item.is-hidden {
+      display: none;
+    }
+
+    .opt-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .opt-item.is-disabled .opt-label {
+      cursor: not-allowed;
+    }
+
+    .opt-check {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 17px;
+      height: 17px;
+      margin-top: 2px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: var(--code-bg);
+      flex-shrink: 0;
+      cursor: pointer;
+      position: relative;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .opt-check:checked {
+      background: var(--crimson);
+      border-color: var(--crimson-bright);
+    }
+
+    .opt-check:checked::after {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: 2px;
+      width: 5px;
+      height: 9px;
+      border: solid #fff;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    .opt-check:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    .opt-text {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .opt-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .opt-name {
+      font-weight: 600;
+      font-size: 0.87rem;
+      color: var(--text);
+    }
+
+    .opt-flag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--cyan);
+      background: var(--cyan-soft);
+      padding: 1px 6px;
+      border-radius: 4px;
+      word-break: break-all;
+    }
+
+    .opt-desc {
+      font-size: 0.77rem;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .badges-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-amber {
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: #fbbf24;
+    }
+
+    .badge-emerald {
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      color: #4ade80;
+    }
+
+    .badge-crimson {
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: #ff8aad;
+    }
+
+    .badge-slate {
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+    }
+
+    .badge-disabled {
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fca5a5;
+    }
+
+    /* Inputs & Controls inside Option Cards */
+    .control-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    .field-input, .field-select {
+      width: 100%;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+      font-family: var(--font-mono);
+      color: var(--text);
+      transition: border-color 0.15s ease;
+    }
+
+    .field-input:focus, .field-select:focus {
+      outline: none;
+      border-color: var(--crimson);
+    }
+
+    .field-input.invalid {
+      border-color: var(--danger);
+    }
+
+    .field-error {
+      font-size: 0.74rem;
+      color: var(--danger);
+      display: none;
+    }
+
+    .field-error.visible {
+      display: block;
+    }
+
+    .sub-control {
+      margin-top: 4px;
+      padding-left: 27px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sub-label {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: 0;
+      padding: 5px 10px;
+      font-size: 0.76rem;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .seg-btn:hover:not(:disabled) {
+      color: var(--text);
+    }
+
+    .seg-btn.active {
+      background: var(--crimson);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .seg-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .inline-notice {
+      grid-column: span 2;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: #fde68a;
+      font-size: 0.79rem;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .inline-notice.visible {
+      display: flex;
+    }
+
+    /* Sticky Output Panel */
+    .output-col {
+      position: sticky;
+      top: 74px;
+      min-width: 0;
+    }
+
+    .output-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 92px);
+    }
+
+    .output-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8, 12, 18, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .output-status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .status-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .output-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .action-btn:hover {
+      background: var(--card-hover);
+      color: var(--text);
+      border-color: #415674;
+    }
+
+    .action-btn.primary {
+      background: var(--crimson);
+      border-color: var(--crimson-bright);
+      color: #fff;
+    }
+
+    .action-btn.primary:hover {
+      background: var(--crimson-bright);
+    }
+
+    .action-btn.copied {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: #4ade80;
+    }
+
+    .action-btn svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 8px;
+      font-size: 0.79rem;
+      font-weight: 650;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      background: var(--card-hover);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .tab-btn.tab-safe.active {
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+      box-shadow: inset 0 0 0 1px var(--emerald-border);
+    }
+
+    .tab-btn.tab-apply.active {
+      background: rgba(197, 26, 74, 0.18);
+      color: #ff99b6;
+      box-shadow: inset 0 0 0 1px var(--crimson-border);
+    }
+
+    .output-body {
+      padding: 15px 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .pane-banner {
+      font-size: 0.79rem;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text-secondary);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .pane-banner.safe {
+      border-color: var(--emerald-border);
+      background: rgba(34, 197, 94, 0.07);
+      color: #bbf7d0;
+    }
+
+    .pane-banner svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .cmd-block {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .cmd-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 11px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .cmd-label {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cmd-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+    }
+
+    .cmd-dot.crimson {
+      background: var(--crimson-bright);
+    }
+
+    .cmd-dot.amber {
+      background: var(--amber);
+    }
+
+    .cmd-dot.cyan {
+      background: var(--cyan);
+    }
+
+    .cmd-pre {
+      margin: 0;
+      padding: 12px 13px;
+      font-size: 0.79rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .cmd-pre.yaml-pre {
+      white-space: pre;
+      word-break: normal;
+      max-height: 360px;
+      overflow: auto;
+    }
+
+    .cmd-note {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin: -4px 0 0;
+    }
+
+    .cmd-note code {
+      color: var(--text-secondary);
+    }
+
+    .yaml-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    /* Showcase & Comparison Section */
+    .showcase-section {
+      border-top: 1px solid var(--border);
+      padding: 40px 0 54px;
+    }
+
+    .section-head {
+      margin-bottom: 20px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 6px;
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    .terminal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 36px;
+    }
+
+    .term-card {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .term-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .term-dots {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .term-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+
+    .term-title {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .term-body {
+      margin: 0;
+      padding: 14px 16px;
+      font-size: 0.77rem;
+      line-height: 1.5;
+      overflow-x: auto;
+      color: #cbd5e1;
+      flex: 1;
+    }
+
+    .t-dim { color: #64748b; }
+    .t-head { color: #f8fafc; font-weight: 700; }
+    .t-key { color: #94a3b8; }
+    .t-ok { color: #4ade80; font-weight: 600; }
+    .t-accent { color: #38bdf8; }
+    .t-add {
+      display: block;
+      background: rgba(34, 197, 94, 0.11);
+      color: #86efac;
+      margin: 0 -16px;
+      padding: 0 16px;
+    }
+    .t-del {
+      display: block;
+      background: rgba(197, 26, 74, 0.15);
+      color: #fda4af;
+      margin: 0 -16px;
+      padding: 0 16px;
+    }
+    .t-hunk { color: #38bdf8; }
+
+    /* Comparison Table */
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow-x: auto;
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+      font-size: 0.85rem;
+    }
+
+    thead th {
+      text-align: left;
+      padding: 13px 16px;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      background: rgba(8, 12, 18, 0.55);
+    }
+
+    thead th.col-pi {
+      color: #ff8aad;
+      background: rgba(197, 26, 74, 0.11);
+    }
+
+    tbody td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    tbody td:first-child {
+      font-weight: 650;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    tbody td.col-pi {
+      color: var(--text);
+      background: rgba(197, 26, 74, 0.045);
+    }
+
+    tbody td code {
+      font-size: 0.8em;
+      color: var(--cyan);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px 0 36px;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    /* Mobile Quick Jump */
+    .mobile-jump {
+      display: none;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1120px) {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .output-col {
+        position: static;
+      }
+      .output-panel {
+        max-height: none;
+      }
+      .terminal-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .mobile-jump {
+        display: inline-flex;
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 50;
+        align-items: center;
+        gap: 8px;
+        background: var(--crimson);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 999px;
+        padding: 10px 16px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+      }
+    }
+
+    @media (max-width: 820px) {
+      .model-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .profile-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .group-body {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .opt-item.span-2,
+      .inline-notice {
+        grid-column: span 1;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .container {
+        padding: 0 14px;
+      }
+      .hero-eyebrow {
+        border-radius: 10px;
+        line-height: 1.4;
+      }
+      .model-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .tabs {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .step-card {
+        padding: 15px;
+      }
+      .sub-control {
+        padding-left: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="pi-optimiser home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+            <rect x="9" y="9" width="6" height="6"/>
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
+          </svg>
+        </span>
+        <span>pi-optimiser</span>
+        <span class="version-pill">v9.8.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Project links">
+        <a class="nav-link" href="https://github.com/extremeshok/pi-optimiser" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+          GitHub Repo
+        </a>
+        <a class="nav-link" href="https://github.com/extremeshok/pi-optimiser/releases/latest" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Releases
+        </a>
+        <a class="nav-link" href="https://github.com/extremeshok/pi-optimiser/discussions" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Discussions
+        </a>
+        <a class="nav-link" href="https://extremeshok.com" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          extremeshok.com
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="hero-eyebrow">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            Interactive Command &amp; config.yaml Builder · Zero CDN · Runs Offline
+          </div>
+          <h1>pi-optimiser v9.8.0</h1>
+          <p class="hero-sub">
+            Menu-driven setup, hardening, and tuning for Raspberry Pi OS (Bookworm &amp; Trixie) &mdash;
+            with unified <code>--diff</code> previews, snapshots, and per-task <code>--undo</code>.
+          </p>
+        </div>
+        <div class="hero-stats" aria-label="Project highlights">
+          <div class="stat-chip">
+            <span class="stat-num">68</span>
+            <span class="stat-label">Registered tasks</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-num">110</span>
+            <span class="stat-label">CLI flags</span>
+          </div>
+          <div class="stat-chip">
+            <span class="stat-num">0 writes</span>
+            <span class="stat-label">in --diff / --report</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container workspace">
+      <!-- LEFT COLUMN: INTERACTIVE BUILDER -->
+      <div class="builder-col">
+
+        <!-- STEP 1: HARDWARE MODEL -->
+        <section class="step-card" aria-labelledby="step1-heading">
+          <div class="step-header">
+            <div class="step-title-wrap">
+              <span class="step-num">1</span>
+              <h2 class="step-title" id="step1-heading">Raspberry Pi Model</h2>
+            </div>
+            <span class="step-hint">Filters incompatible PCIe, fan, EEPROM &amp; memory options automatically</span>
+          </div>
+          <div class="model-grid" id="model-grid" role="radiogroup" aria-label="Raspberry Pi Model"></div>
+          <div class="model-banner" id="model-banner"></div>
+        </section>
+
+        <!-- STEP 2: STARTING PROFILE -->
+        <section class="step-card" aria-labelledby="step2-heading">
+          <div class="step-header">
+            <div class="step-title-wrap">
+              <span class="step-num">2</span>
+              <h2 class="step-title" id="step2-heading">Starting Profile</h2>
+            </div>
+            <span class="step-hint" id="profile-hint">Loads curated flags from lib/features/profiles.sh</span>
+          </div>
+          <div class="profile-grid" id="profile-grid" role="radiogroup" aria-label="Starting Profile"></div>
+        </section>
+
+        <!-- STEP 3: OPTIONS -->
+        <section class="step-card" aria-labelledby="step3-heading">
+          <div class="step-header">
+            <div class="step-title-wrap">
+              <span class="step-num">3</span>
+              <h2 class="step-title" id="step3-heading">Options &amp; Tuning</h2>
+            </div>
+            <span class="step-hint">All default tasks (tmpfs, apt hygiene, governor, fstrim) run automatically; opt-in below</span>
+          </div>
+
+          <div class="filter-bar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="opt-filter" class="search-input" type="search" placeholder="Filter options by keyword or --flag (e.g. nvme, ssh, zram, hailo)..." autocomplete="off">
+            </div>
+            <button type="button" class="mini-btn" id="expand-all-btn">Expand all</button>
+            <button type="button" class="mini-btn" id="collapse-all-btn">Collapse all</button>
+          </div>
+
+          <div class="groups-stack" id="groups-stack"></div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: STICKY LIVE OUTPUT PANEL -->
+      <aside class="output-col" id="output-panel" aria-label="Live command and config.yaml output">
+        <div class="output-panel">
+          <div class="output-head">
+            <div class="output-status-bar">
+              <div class="status-pills">
+                <span class="badge badge-slate" id="pill-model">Pi 5 / 16GB</span>
+                <span class="badge badge-crimson" id="pill-count">0 options</span>
+                <span class="badge badge-emerald" id="pill-reboot">No extra reboot</span>
+              </div>
+              <div class="output-actions">
+                <button type="button" class="action-btn" id="share-btn" title="Copy shareable URL encoding your current build">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                  <span id="share-btn-label">Share Link</span>
+                </button>
+                <button type="button" class="action-btn" id="reset-btn" title="Reset selections to clean slate">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Output format">
+              <button type="button" class="tab-btn tab-safe active" role="tab" aria-selected="true" data-tab="preview" id="tab-preview">
+                Safe Preview
+              </button>
+              <button type="button" class="tab-btn tab-apply" role="tab" aria-selected="false" data-tab="apply" id="tab-apply">
+                Install &amp; Apply
+              </button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="yaml" id="tab-yaml">
+                config.yaml
+              </button>
+            </div>
+          </div>
+
+          <div class="output-body">
+            <!-- TAB 1: SAFE PREVIEW -->
+            <div class="tab-pane active" id="pane-preview" role="tabpanel" aria-labelledby="tab-preview">
+              <div class="pane-banner safe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                <span><strong>Zero-mutation preview:</strong> inspect hardware telemetry and exact unified diffs of <code>config.txt</code> / <code>cmdline.txt</code> before changing a single file.</span>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot"></span>1. System &amp; PMIC power report (read-only)</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-report">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-report">sudo pi-optimiser --report</pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot"></span>2. Unified diff preview (zero writes)</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-diff">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-diff"></pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot cyan"></span>3. Full task dry-run plan</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-dryrun">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-dryrun"></pre>
+              </div>
+
+              <p class="cmd-note">
+                Tip: Add <code>--output json</code> to <code>--report</code>, <code>--status</code>, or <code>--show-config</code> for scripts and monitoring pipelines.
+              </p>
+            </div>
+
+            <!-- TAB 2: INSTALL & APPLY -->
+            <div class="tab-pane" id="pane-apply" role="tabpanel" aria-labelledby="tab-apply">
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot crimson"></span>Install via Debian package (.deb)</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-deb">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-deb">curl -fsSLO https://github.com/extremeshok/pi-optimiser/releases/latest/download/pi-optimiser_9.8.0_all.deb
+sudo apt install ./pi-optimiser_9.8.0_all.deb</pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot cyan"></span>Or one-liner bootstrap (/opt/pi-optimiser)</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-oneliner">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-oneliner">curl -fsSL https://raw.githubusercontent.com/extremeshok/pi-optimiser/master/install.sh | sudo bash</pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot crimson"></span>Apply selected configuration</span>
+                  <button type="button" class="action-btn primary copy-btn" data-copy-target="out-apply">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-apply"></pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot amber"></span>Snapshot &amp; per-task rollback</span>
+                  <button type="button" class="action-btn copy-btn" data-copy-target="out-rollback">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-rollback"># Capture full pre-change config archive
+sudo pi-optimiser --snapshot
+
+# Roll back any single task (or --undo --all for the last run)
+sudo pi-optimiser --undo &lt;task_id&gt;</pre>
+              </div>
+
+              <p class="cmd-note">
+                Prefer a guided terminal menu? Run <code>sudo pi-optimiser</code> with no flags. Append <code>--reboot</code> to restart automatically if boot/firmware files changed.
+              </p>
+            </div>
+
+            <!-- TAB 3: CONFIG.YAML -->
+            <div class="tab-pane" id="pane-yaml" role="tabpanel" aria-labelledby="tab-yaml">
+              <div class="pane-banner">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>Matches <code>lib/util/config_yaml.sh</code> schema <code>version: 1</code>. Checked at load time with strict validation and <code>shlex.quote()</code>.</span>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot cyan"></span>/etc/pi-optimiser/config.yaml</span>
+                  <div class="yaml-actions">
+                    <button type="button" class="action-btn" id="download-yaml-btn">Download</button>
+                    <button type="button" class="action-btn copy-btn" data-copy-target="out-yaml">Copy YAML</button>
+                  </div>
+                </div>
+                <pre class="cmd-pre yaml-pre" id="out-yaml"></pre>
+              </div>
+
+              <div class="cmd-block">
+                <div class="cmd-bar">
+                  <span class="cmd-label"><span class="cmd-dot crimson"></span>Write, validate &amp; apply non-interactively</span>
+                  <button type="button" class="action-btn primary copy-btn" data-copy-target="out-yaml-apply">Copy</button>
+                </div>
+                <pre class="cmd-pre" id="out-yaml-apply"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- SHOWCASE SECTION: REAL OUTPUT + COMPARISON -->
+    <section class="showcase-section" aria-labelledby="showcase-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="showcase-heading">Real Output on Raspberry Pi 5 (Debian 13 Trixie)</h2>
+          <p>Read-only hardware telemetry and unified boot-file diffs captured directly from <code>pi-optimiser</code> before any write touches disk.</p>
+        </div>
+
+        <div class="terminal-grid">
+          <article class="term-card">
+            <div class="term-chrome">
+              <div class="term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="term-title">sudo pi-optimiser --report</span>
+              <span class="badge badge-emerald">read-only</span>
+            </div>
+            <pre class="term-body"><span class="t-head">pi-optimiser &mdash; Current State (2026-12-06 08:15)</span>
+<span class="t-dim">------------------------------------------------------------</span>
+<span class="t-head">System</span>
+  <span class="t-key">Model</span>            Raspberry Pi 5 Model B Rev 1.0
+  <span class="t-key">Pi gen</span>           5
+  <span class="t-key">Kernel</span>           6.12.25+rpt-rpi-2712
+  <span class="t-key">Arch</span>             aarch64
+  <span class="t-key">Page size</span>        <span class="t-accent">16384 (16K)</span>
+  <span class="t-key">NUMA nodes</span>       <span class="t-accent">8</span>
+  <span class="t-key">RAM</span>              8052 MB
+  <span class="t-key">Boot device</span>      /dev/nvme0n1p2
+
+<span class="t-head">Runtime</span>
+  <span class="t-key">Throttle</span>         <span class="t-ok">0x0</span>
+  <span class="t-key">SoC temp</span>         41.2'C
+  <span class="t-key">CPU governor</span>     performance
+  <span class="t-key">PMIC power</span>       <span class="t-ok">2.47 W</span> (EXT5V: 5.14 V, BATT: 3.02 V)
+  <span class="t-key">Swap</span>             /dev/zram0 2G 0B
+  <span class="t-key">ZRAM</span>             <span class="t-accent">/dev/zram0 zstd ratio=3.4:1</span>
+
+<span class="t-head">Tasks</span>
+  <span class="t-key">State schema</span>     v2
+  <span class="t-key">Registry</span>         68 registered / 29 completed / 0 failed / 39 pending
+<span class="t-dim">------------------------------------------------------------</span></pre>
+          </article>
+
+          <article class="term-card">
+            <div class="term-chrome">
+              <div class="term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="term-title">sudo pi-optimiser --diff --pi5-4k-pages --pcie-gen3 --nvme-tune</span>
+              <span class="badge badge-emerald">0 writes</span>
+            </div>
+            <pre class="term-body"><span class="t-head">=== would edit: /boot/firmware/config.txt ===</span>
+<span class="t-dim">--- /boot/firmware/config.txt (current)</span>
+<span class="t-dim">+++ /boot/firmware/config.txt (proposed)</span>
+<span class="t-hunk">@@ -52,3 +52,6 @@</span>
+ [pi5]
+<span class="t-add">+kernel=kernel8.img</span>
+<span class="t-add">+dtparam=pciex1</span>
+<span class="t-add">+dtparam=pciex1_gen=3</span>
+
+<span class="t-head">=== would edit: /boot/firmware/cmdline.txt ===</span>
+<span class="t-dim">--- /boot/firmware/cmdline.txt (current)</span>
+<span class="t-dim">+++ /boot/firmware/cmdline.txt (proposed)</span>
+<span class="t-hunk">@@ -1 +1 @@</span>
+<span class="t-del">-console=serial0,115200 root=PARTUUID=a1b2c3d4-02 rootfstype=ext4 rootwait quiet</span>
+<span class="t-add">+console=serial0,115200 root=PARTUUID=a1b2c3d4-02 rootfstype=ext4 rootwait quiet nvme_core.default_ps_max_latency_us=0</span></pre>
+          </article>
+        </div>
+
+        <div class="section-head">
+          <h2>How pi-optimiser Compares</h2>
+          <p>Designed for operators who want stock Raspberry Pi OS with repeatable automation and real rollback safety.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="col-pi">pi-optimiser</th>
+                <th>raspi-config</th>
+                <th>DietPi</th>
+                <th>Ansible</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base OS</td>
+                <td class="col-pi">Stock Raspberry Pi OS (Bookworm &amp; Trixie, 64-bit)</td>
+                <td>Stock Raspberry Pi OS</td>
+                <td>Custom OS image (replaces Pi OS)</td>
+                <td>Any Linux (needs control node + roles)</td>
+              </tr>
+              <tr>
+                <td>Interactive + Repeatable</td>
+                <td class="col-pi">Guided TUI + 110 CLI flags + <code>config.yaml</code> + profiles</td>
+                <td>Basic menu + limited <code>nonint</code> flags</td>
+                <td>Menu + <code>dietpi.txt</code> first-boot file</td>
+                <td>Playbooks only (no built-in TUI)</td>
+              </tr>
+              <tr>
+                <td>Pre-change Diff Preview</td>
+                <td class="col-pi">Unified <code>--diff</code> on boot files + <code>--dry-run</code> + <code>--report</code></td>
+                <td>None (mutates files directly)</td>
+                <td>None</td>
+                <td><code>--check --diff</code> (role-dependent)</td>
+              </tr>
+              <tr>
+                <td>Rollback &amp; State</td>
+                <td class="col-pi">JSON state v2, per-task journals, <code>--undo</code>, <code>--snapshot</code></td>
+                <td>Manual rollback</td>
+                <td><code>dietpi-backup</code> full rsync backup</td>
+                <td>Custom rollback playbooks required</td>
+              </tr>
+              <tr>
+                <td>Pi 5 &amp; Trixie Coverage</td>
+                <td class="col-pi"><code>rpi-swap</code>, <code>labwc</code>, 4K pages, NVMe boot, CM5 fan guard, PMIC watts, UFW/<code>omniban</code></td>
+                <td>Basic hardware toggles only</td>
+                <td>Broad catalog; diverges from Pi OS defaults</td>
+                <td>DIY community roles (often Bookworm-era)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>pi-optimiser v9.8.0 &middot; MIT License &middot; Maintained by Adrian Jon Kriel (extremeshok)</span>
+      <div class="footer-links">
+        <a href="https://github.com/extremeshok/pi-optimiser" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/extremeshok/pi-optimiser/releases/latest" target="_blank" rel="noopener noreferrer">Latest Release</a>
+        <a href="https://github.com/extremeshok/pi-optimiser/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>
+        <a href="https://extremeshok.com" target="_blank" rel="noopener noreferrer">extremeshok.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <a class="mobile-jump" href="#output-panel" id="mobile-jump">
+    <span>View Output</span>
+    <span id="mobile-jump-count">(0)</span>
+  </a>
+
+  <script>
+  (function () {
+    "use strict";
+
+    var VERSION = "9.8.0";
+
+    var MODELS = [
+      {
+        id: "pi5",
+        name: "Pi 5 / Pi 5 16GB",
+        shortName: "Pi 5 / 16GB",
+        tag: "BCM2712",
+        sub: "Active PWM fan · PCIe FFC · 16K pages",
+        pi5: true,
+        pcie: true,
+        fan: true,
+        powerOffHalt: true,
+        eeprom: true,
+        gpuSplit: false,
+        note: "Full Pi 5 support: PCIe Gen 3, NVMe boot, 4K pages, PWM fan curves, EEPROM, PMIC watts telemetry. Legacy gpu_mem split is disabled (unified memory)."
+      },
+      {
+        id: "cm5",
+        name: "Compute Module 5 (CM5)",
+        shortName: "CM5",
+        tag: "BCM2712",
+        sub: "IO Board PCIe/M.2 · PWM fan header",
+        pi5: true,
+        pcie: true,
+        fan: true,
+        powerOffHalt: false,
+        powerOffHaltReason: "Blocked on CM5 (IO Board PWM fan floats at 100% on halt)",
+        eeprom: true,
+        gpuSplit: false,
+        note: "CM5 guard active: --power-off-halt is disabled because cutting 3V3 leaves the CM5 IO Board PWM fan spinning at 100% when shut down."
+      },
+      {
+        id: "pi500p",
+        name: "Pi 500+",
+        shortName: "Pi 500+",
+        tag: "BCM2712",
+        sub: "Internal M.2 NVMe · Passive cooling",
+        pi5: true,
+        pcie: true,
+        fan: false,
+        fanReason: "Fanless passive cooling (Pi 500+)",
+        powerOffHalt: true,
+        eeprom: true,
+        gpuSplit: false,
+        note: "Pi 500+ has an internal M.2 NVMe slot (PCIe options enabled) and passive keyboard heatsink cooling (--pi5-fan-mode disabled)."
+      },
+      {
+        id: "pi500",
+        name: "Pi 500",
+        shortName: "Pi 500",
+        tag: "BCM2712",
+        sub: "Passive cooling · No PCIe/M.2 slot",
+        pi5: true,
+        pcie: false,
+        pcieReason: "Base Pi 500 has no PCIe/M.2 slot",
+        fan: false,
+        fanReason: "Fanless passive cooling (Pi 500)",
+        powerOffHalt: true,
+        eeprom: true,
+        gpuSplit: false,
+        note: "Base Pi 500 lacks an internal PCIe/M.2 slot and PWM fan header; PCIe/NVMe boot and fan curves are disabled while Pi 5 4K pages & EEPROM remain available."
+      },
+      {
+        id: "pi4",
+        name: "Pi 4 / Pi 400 / CM4",
+        shortName: "Pi 4 / 400 / CM4",
+        tag: "BCM2711",
+        sub: "Bootloader EEPROM · Legacy gpu_mem",
+        pi5: false,
+        pcie: false,
+        fan: false,
+        powerOffHalt: false,
+        eeprom: true,
+        gpuSplit: true,
+        note: "Pi 4 family: bootloader EEPROM and 16 MB --headless-gpu-mem split are enabled. Pi 5-only PCIe, 4K pages, RTC charge, power overrides, and Hailo are disabled."
+      },
+      {
+        id: "pi3",
+        name: "Pi 3 / Pi Zero 2 W",
+        shortName: "Pi 3 / Zero 2 W",
+        tag: "BCM2837/RP3A0",
+        sub: "512MB-1GB RAM · SD boot (no EEPROM)",
+        pi5: false,
+        pcie: false,
+        fan: false,
+        powerOffHalt: false,
+        eeprom: false,
+        gpuSplit: true,
+        note: "Pi 3 / Zero 2 W: low-memory tuning (ZRAM, earlyoom, 16 MB --headless-gpu-mem, underclock) works well. Pi 5 options and bootloader EEPROM updates are disabled."
+      }
+    ];
+
+    var MODEL_MAP = {};
+    MODELS.forEach(function (m) { MODEL_MAP[m.id] = m; });
+
+    /* Exact curated profile flags from lib/features/profiles.sh */
+    var PROFILES = [
+      {
+        id: "server",
+        name: "server",
+        desc: "Headless server / homelab",
+        enables: [
+          "install_zram",
+          "secure_ssh",
+          "install_smartmontools",
+          "install_node_exporter",
+          "enable_dns_cache",
+          "install_firewall",
+          "install_omniban",
+          "disable_leds",
+          "headless_gpu_mem",
+          "keep_screen_blanking"
+        ]
+      },
+      {
+        id: "kiosk",
+        name: "kiosk",
+        desc: "Fullscreen signage / display",
+        enables: [
+          "install_zram",
+          "wifi_powersave_off",
+          "secure_ssh",
+          "quiet_boot",
+          "install_kiosk_monitor"
+        ]
+      },
+      {
+        id: "desktop",
+        name: "desktop",
+        desc: "Daily desktop Pi",
+        enables: [
+          "install_cli_modern"
+        ]
+      },
+      {
+        id: "headless-iot",
+        name: "headless-iot",
+        desc: "Low-power remote IoT",
+        enables: [
+          "watchdog",
+          "disable_bluetooth",
+          "wifi_powersave_off",
+          "underclock",
+          "disable_leds",
+          "quiet_boot",
+          "headless_gpu_mem",
+          "keep_screen_blanking"
+        ]
+      },
+      {
+        id: "custom",
+        name: "custom",
+        desc: "Start clean",
+        enables: []
+      }
+    ];
+
+    var PROFILE_MAP = {};
+    PROFILES.forEach(function (p) { PROFILE_MAP[p.id] = p; });
+
+    /* Validators matching lib/util/config_yaml.sh and lib/util/validate.sh */
+    function validHostname(v) {
+      return /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v);
+    }
+
+    function validTimezone(v) {
+      return v === "UTC" || /^[A-Za-z][A-Za-z0-9_+-]{0,63}(\/[A-Za-z][A-Za-z0-9_+-]{0,63}){0,3}$/.test(v);
+    }
+
+    function validLocale(v) {
+      return v === "C" || v === "C.UTF-8" || v === "POSIX" ||
+        /^[A-Za-z]{1,8}(_[A-Za-z]{1,8})?(\.[A-Za-z0-9-]{1,32})?(@[A-Za-z0-9]{1,32})?$/.test(v);
+    }
+
+    function validGithubHandle(v) {
+      return /^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$/.test(v);
+    }
+
+    function validWifiCountry(v) {
+      return /^[A-Z]{2}$/.test(v);
+    }
+
+    function validPsuCurrent(v) {
+      if (!/^(0|[1-9][0-9]{0,9})$/.test(v)) return false;
+      var n = parseInt(v, 10);
+      return n >= 3000 && n <= 5000;
+    }
+
+    function validProxyBackend(v) {
+      var low = v.toLowerCase();
+      if (low === "off" || low === "false" || low === "disable" || low === "disabled" || low === "null" || low === "none") {
+        return true;
+      }
+      if (v.length > 2048 || /[\s`\\'";|<>(){}]/.test(v)) return false;
+      if (!/^https?:\/\//.test(v)) return false;
+      var rest = v.replace(/^https?:\/\//, "");
+      var slash = rest.indexOf("/");
+      var qmark = rest.indexOf("?");
+      var cut = -1;
+      if (slash !== -1 && qmark !== -1) cut = Math.min(slash, qmark);
+      else if (slash !== -1) cut = slash;
+      else if (qmark !== -1) cut = qmark;
+      var authority = cut === -1 ? rest : rest.slice(0, cut);
+      var pathPart = cut === -1 ? "" : rest.slice(cut);
+      if (!authority || authority.indexOf("@") !== -1) return false;
+      if (authority.charAt(0) === "[") {
+        var m6 = /^\[([0-9A-Fa-f:.]{2,45})\](?::([0-9]{1,5}))?$/.exec(authority);
+        if (!m6) return false;
+        if (m6[2]) {
+          var p6 = parseInt(m6[2], 10);
+          if (p6 < 1 || p6 > 65535) return false;
+        }
+      } else {
+        var parts = authority.split(":");
+        if (parts.length > 2) return false;
+        var host = parts[0];
+        if (!/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host) || host.indexOf("..") !== -1) return false;
+        if (parts.length === 2) {
+          if (!/^[0-9]{1,5}$/.test(parts[1])) return false;
+          var p4 = parseInt(parts[1], 10);
+          if (p4 < 1 || p4 > 65535) return false;
+        }
+      }
+      if (pathPart && !/^[/?][A-Za-z0-9._:/@%?&=+-]*$/.test(pathPart)) return false;
+      return true;
+    }
+
+    /* Compatibility check helper */
+    function compatFor(optId, model) {
+      switch (optId) {
+        case "pi5_4k_pages":
+        case "pi5_rtc_charge":
+        case "psu_max_current":
+        case "usb_max_current":
+          return model.pi5 ? { ok: true } : { ok: false, reason: "Pi 5 family only" };
+        case "install_hailo":
+          if (!model.pi5) return { ok: false, reason: "Pi 5 family only" };
+          if (!model.pcie) return { ok: true, warn: "Base Pi 500 lacks internal PCIe slot" };
+          return { ok: true };
+        case "pcie_gen3":
+        case "nvme_boot":
+        case "pcie_compat":
+        case "pcie_no_aspm":
+          if (!model.pi5) return { ok: false, reason: "Pi 5 / CM5 / Pi 500+ only" };
+          if (!model.pcie) return { ok: false, reason: model.pcieReason || "No PCIe/M.2 slot on this model" };
+          return { ok: true };
+        case "pi5_fan_mode":
+          if (!model.pi5) return { ok: false, reason: "Pi 5 / CM5 only" };
+          if (!model.fan) return { ok: false, reason: model.fanReason || "Fanless model" };
+          return { ok: true };
+        case "power_off_halt":
+          if (!model.pi5) return { ok: false, reason: "Pi 5 / Pi 500(+) only" };
+          if (!model.powerOffHalt) return { ok: false, reason: model.powerOffHaltReason || "Disabled on this model" };
+          return { ok: true };
+        case "eeprom_update":
+          return model.eeprom ? { ok: true } : { ok: false, reason: "No bootloader EEPROM on Pi 3 / Zero 2" };
+        case "headless_gpu_mem":
+          return model.gpuSplit ? { ok: true } : { ok: false, reason: "Pi 5 uses unified memory (gpu_mem ignored)" };
+        case "clock_mode":
+          if (model.id === "pi500" || model.id === "pi500p") {
+            return { ok: true, warn: "Passively cooled keyboard; monitor thermals if overclocking" };
+          }
+          return { ok: true };
+        default:
+          return { ok: true };
+      }
+    }
+
+    var ICONS = {
+      chip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>',
+      shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+      drive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>',
+      network: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>',
+      box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+      sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+      chevron: '<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+    };
+
+    var GROUPS = [
+      {
+        id: "hardware",
+        title: "Pi 5 / PCIe / Hardware",
+        icon: "chip",
+        options: [
+          {
+            id: "pi5_4k_pages",
+            type: "bool",
+            name: "4KB Kernel Pages",
+            flag: "--pi5-4k-pages",
+            desc: "Boots kernel=kernel8.img for jemalloc, Redis, MongoDB, Docker, and 4KB-only PCIe drivers.",
+            reboot: true
+          },
+          {
+            id: "nvme_boot",
+            type: "bool",
+            name: "NVMe Boot Order",
+            flag: "--nvme-boot",
+            desc: "Stages EEPROM BOOT_ORDER=0xf416 + PCIE_PROBE=1 and dtparam=pciex1 under [pi5].",
+            reboot: true
+          },
+          {
+            id: "pcie_gen3",
+            type: "bool",
+            name: "PCIe Gen 3",
+            flag: "--pcie-gen3",
+            desc: "Sets dtparam=pciex1 + dtparam=pciex1_gen=3 for higher NVMe HAT throughput (unofficial).",
+            reboot: true,
+            badges: [{ text: "Power-sensitive", cls: "badge-amber" }]
+          },
+          {
+            id: "pcie_compat",
+            type: "select",
+            name: "PCIe Compatibility Overlays",
+            flag: "--pcie-compat",
+            desc: "Workarounds for ASM1166 SATA controllers, PCIe switches, and 32-bit DMA cards.",
+            reboot: true,
+            choices: [
+              { value: "", label: "None (default)" },
+              { value: "no-mip", label: "no-mip (pciex1-compat-pi5,no-mip)" },
+              { value: "32bit-dma", label: "32bit-dma (pcie-32bit-dma-pi5)" },
+              { value: "no-mip,32bit-dma", label: "no-mip,32bit-dma (both)" }
+            ]
+          },
+          {
+            id: "pcie_no_aspm",
+            type: "bool",
+            name: "Disable PCIe ASPM / L0s",
+            flag: "--pcie-no-aspm",
+            desc: "Adds dtparam=pciex1_no_l0s=on + pcie_aspm=off for finicky multi-NVMe HATs (implies --nvme-tune).",
+            reboot: true
+          },
+          {
+            id: "nvme_tune",
+            type: "bool",
+            name: "Disable NVMe APST",
+            flag: "--nvme-tune",
+            desc: "Adds nvme_core.default_ps_max_latency_us=0 to prevent SSD power-state timeout drops.",
+            reboot: true,
+            impliedBy: "pcie_no_aspm"
+          },
+          {
+            id: "pi5_fan_mode",
+            type: "segment",
+            name: "Pi 5 PWM Fan Curve",
+            flag: "--pi5-fan-mode",
+            desc: "Configures dtparam=fan_temp* curves under [pi5]: quiet (55-78C), balanced (50-75C), aggressive (45-70C).",
+            reboot: true,
+            badges: [{ text: "Power-sensitive", cls: "badge-amber" }],
+            choices: [
+              { value: "", label: "Default" },
+              { value: "quiet", label: "quiet" },
+              { value: "balanced", label: "balanced" },
+              { value: "aggressive", label: "aggressive" }
+            ]
+          },
+          {
+            id: "clock_mode",
+            type: "segment",
+            name: "CPU / GPU Clock Profile",
+            flag: "--overclock-conservative | --underclock",
+            desc: "Mutually exclusive: Pi 5 2.8 GHz (+30mV DVFS) / Pi 4 1.75 GHz overclock, or low-power underclock.",
+            reboot: true,
+            badges: [{ text: "Mutually exclusive", cls: "badge-slate" }],
+            choices: [
+              { value: "", label: "Stock" },
+              { value: "overclock", label: "Overclock" },
+              { value: "underclock", label: "Underclock" }
+            ]
+          },
+          {
+            id: "psu_max_current",
+            type: "text",
+            name: "Non-PD PSU Current Limit",
+            flag: "--psu-max-current <mA>",
+            desc: "Stages EEPROM PSU_MAX_CURRENT (3000..5000 mA) for non-PD 5V/5A supplies or PoE+ HATs.",
+            placeholder: "e.g. 5000",
+            inputMode: "numeric",
+            reboot: true,
+            badges: [{ text: "Trust override · Power-sensitive", cls: "badge-amber" }],
+            validate: validPsuCurrent,
+            errorText: "Enter an integer between 3000 and 5000 (mA)"
+          },
+          {
+            id: "usb_max_current",
+            type: "bool",
+            name: "Lift USB-A Current Cap",
+            flag: "--usb-max-current",
+            desc: "Sets usb_max_current_enable=1 under [pi5] to allow 1.6 A USB-A draw (requires healthy PSU).",
+            reboot: true,
+            badges: [{ text: "Power-sensitive", cls: "badge-amber" }]
+          },
+          {
+            id: "pi5_rtc_charge",
+            type: "bool",
+            name: "Pi 5 RTC Battery Charge",
+            flag: "--pi5-rtc-charge",
+            desc: "Enables 3.0 V trickle charge (dtparam=rtc_bbat_vchg=3000000) for RTC backup cells.",
+            reboot: true,
+            badges: [{ text: "Rechargeable ML2020 only", cls: "badge-amber" }]
+          },
+          {
+            id: "power_off_halt",
+            type: "bool",
+            name: "Power Off on Halt (~0.01 W)",
+            flag: "--power-off-halt",
+            desc: "Sets EEPROM POWER_OFF_ON_HALT=1 + WAKE_ON_GPIO=0 to cut 3V3 on shutdown. Skip if HATs need 3V3.",
+            reboot: true,
+            badges: [{ text: "Cuts 3V3 rail on halt", cls: "badge-amber" }]
+          },
+          {
+            id: "watchdog",
+            type: "bool",
+            name: "Hardware Watchdog",
+            flag: "--enable-watchdog",
+            desc: "Adds dtparam=watchdog=on and wires systemd RuntimeWatchdogSec=15 for hang recovery.",
+            reboot: true
+          },
+          {
+            id: "eeprom_update",
+            type: "bool",
+            name: "Bootloader EEPROM Update",
+            flag: "--eeprom-update",
+            desc: "Runs rpi-eeprom-update -a (30-day refresh cadence; requires healthy power).",
+            reboot: true,
+            badges: [{ text: "Power-sensitive", cls: "badge-amber" }]
+          }
+        ]
+      },
+      {
+        id: "security",
+        title: "Security & Access",
+        icon: "shield",
+        options: [
+          {
+            id: "secure_ssh",
+            type: "bool",
+            name: "Harden SSH + fail2ban",
+            flag: "--secure-ssh",
+            desc: "Writes 01-pi-optimiser-hardening.conf (no root login / empty passwords) and enables fail2ban systemd jail.",
+            reboot: false,
+            impliedBy: "ssh_key_only"
+          },
+          {
+            id: "ssh_key_only",
+            type: "bool",
+            name: "SSH Key-Only Auth",
+            flag: "--ssh-key-only",
+            desc: "Sets PasswordAuthentication no + MaxAuthTries 3 only after verifying a valid key in authorized_keys (implies --secure-ssh).",
+            reboot: false,
+            badges: [{ text: "Lockout-guarded", cls: "badge-emerald" }]
+          },
+          {
+            id: "ssh_import_github",
+            type: "text",
+            name: "Import GitHub SSH Keys",
+            flag: "--ssh-import-github <user>",
+            desc: "Fetches https://github.com/<user>.keys over HTTPS and appends to the login user's authorized_keys.",
+            placeholder: "e.g. octocat",
+            reboot: false,
+            validate: validGithubHandle,
+            errorText: "Valid GitHub username (1-39 letters, digits, single hyphens)"
+          },
+          {
+            id: "install_firewall",
+            type: "bool",
+            name: "UFW Firewall",
+            flag: "--install-firewall",
+            desc: "Enables UFW (deny inbound, allow outbound) and auto-opens SSH, VPN mesh, and proxy ports.",
+            reboot: false
+          },
+          {
+            id: "install_omniban",
+            type: "bool",
+            name: "omniban Ban Manager",
+            flag: "--install-omniban",
+            desc: "Installs SHA-256-verified arm64/amd64 omniban release binary managing bans across 19 backends.",
+            reboot: false
+          },
+          {
+            id: "hardened_sysctl",
+            type: "bool",
+            name: "Hardened Kernel Sysctl",
+            flag: "--hardened-sysctl",
+            desc: "Applies 23 memory, fs.protected_*, ptrace, and network hardening parameters (VPN-safe rp_filter=2).",
+            reboot: false
+          },
+          {
+            id: "sudo_policy",
+            type: "segment",
+            name: "Sudo Password Policy",
+            flag: "--sudo-password-required | --sudo-passwordless",
+            desc: "Strip Pi OS & cloud-init NOPASSWD drop-ins to require passwords, or restore passwordless sudo.",
+            reboot: false,
+            span2: true,
+            choices: [
+              { value: "", label: "Unchanged" },
+              { value: "password-required", label: "password-required" },
+              { value: "passwordless", label: "passwordless" }
+            ]
+          }
+        ]
+      },
+      {
+        id: "storage",
+        title: "Storage, Swap & Memory",
+        icon: "drive",
+        options: [
+          {
+            id: "install_zram",
+            type: "zram",
+            name: "Compressed ZRAM Swap",
+            flag: "--install-zram [--zram-algo]",
+            desc: "Configures compressed RAM swap via rpi-swap (Trixie) or systemd-zram-generator (Bookworm) with ZRAM-aware swappiness.",
+            reboot: true,
+            span2: true
+          },
+          {
+            id: "install_earlyoom",
+            type: "bool",
+            name: "earlyoom OOM Guard",
+            flag: "--install-earlyoom",
+            desc: "Terminates runaway processes before OOM lockups while protecting sshd, sshd-session, systemd, and tailscaled.",
+            reboot: false
+          },
+          {
+            id: "usb_uas_quirks",
+            type: "bool",
+            name: "USB-SATA UAS Quirks",
+            flag: "--usb-uas-quirks",
+            desc: "Auto-detects known-bad USB-SATA/NVMe bridge chips and appends usb-storage.quirks to cmdline.txt.",
+            reboot: true
+          },
+          {
+            id: "install_smartmontools",
+            type: "bool",
+            name: "smartmontools + smartd",
+            flag: "--install-smartmontools",
+            desc: "Installs smartmontools and enables smartd health monitoring for NVMe and SSD drives.",
+            reboot: false
+          }
+        ]
+      },
+      {
+        id: "network",
+        title: "Networking & VPN",
+        icon: "network",
+        hasVpnNotice: true,
+        options: [
+          {
+            id: "install_tailscale",
+            type: "bool",
+            name: "Tailscale Mesh VPN",
+            flag: "--install-tailscale",
+            desc: "Configures official Tailscale apt repo (binary keyring) and enables tailscaled.service.",
+            reboot: false,
+            impliedBy: "tailscale_router_tune"
+          },
+          {
+            id: "tailscale_router_tune",
+            type: "bool",
+            name: "Tailscale Router Tune",
+            flag: "--tailscale-router-tune",
+            desc: "Enables IP forwarding and persistent ethtool UDP GRO offload for subnet routers and exit nodes (implies --install-tailscale).",
+            reboot: false
+          },
+          {
+            id: "install_wireguard",
+            type: "bool",
+            name: "WireGuard Tools",
+            flag: "--install-wireguard",
+            desc: "Installs wireguard-tools (auto-adds --allow-both-vpn when paired with Tailscale).",
+            reboot: false
+          },
+          {
+            id: "enable_dns_cache",
+            type: "bool",
+            name: "Stub DNS Cache",
+            flag: "--enable-dns-cache",
+            desc: "Enables the systemd-resolved local stub DNS cache for faster name resolution.",
+            reboot: false
+          },
+          {
+            id: "wifi_powersave_off",
+            type: "bool",
+            name: "Disable Wi-Fi Power Save",
+            flag: "--wifi-powersave-off",
+            desc: "Writes NetworkManager wifi.powersave=2 drop-in (with iw fallback) so SSH/Wi-Fi never naps.",
+            reboot: true
+          },
+          {
+            id: "wifi_country",
+            type: "text",
+            name: "Wi-Fi Country Code",
+            flag: "--wifi-country <CC>",
+            desc: "Sets ISO 3166-1 alpha-2 regulatory domain to unblock 5GHz channels and rfkill.",
+            placeholder: "e.g. GB, US, DE",
+            uppercase: true,
+            maxLength: 2,
+            reboot: false,
+            validate: validWifiCountry,
+            errorText: "2-letter ISO country code (e.g. GB, US, DE)"
+          },
+          {
+            id: "disable_bluetooth",
+            type: "bool",
+            name: "Disable Bluetooth",
+            flag: "--disable-bluetooth",
+            desc: "Disables and masks the Bluetooth stack and writes dtoverlay=disable-bt.",
+            reboot: true
+          },
+          {
+            id: "disable_wifi",
+            type: "bool",
+            name: "Disable Onboard Wi-Fi",
+            flag: "--disable-wifi",
+            desc: "Writes dtoverlay=disable-wifi. Refuses if Wi-Fi holds the default route, active SSH, or sole uplink.",
+            reboot: true,
+            badges: [{ text: "Uplink lockout guard", cls: "badge-amber" }]
+          },
+          {
+            id: "disable_ipv6",
+            type: "bool",
+            name: "Disable IPv6",
+            flag: "--disable-ipv6",
+            desc: "Disables IPv6 via a restorable sysctl drop-in at /etc/sysctl.d/98-pi-optimiser-ipv6.conf.",
+            reboot: false
+          },
+          {
+            id: "install_chrony",
+            type: "bool",
+            name: "Chrony NTP Client",
+            flag: "--install-chrony",
+            desc: "Replaces systemd-timesyncd with chrony for accurate time sync on flaky networks.",
+            reboot: false
+          },
+          {
+            id: "proxy_backend",
+            type: "text",
+            name: "NGINX Reverse Proxy Backend",
+            flag: "--proxy-backend <url>",
+            desc: "Configures an NGINX reverse proxy backend (or pass off/disabled to remove it).",
+            placeholder: "e.g. http://127.0.0.1:8080",
+            reboot: false,
+            span2: true,
+            validate: validProxyBackend,
+            errorText: "Expected http(s)://host[:port][/path] or off/disabled"
+          }
+        ]
+      },
+      {
+        id: "integrations",
+        title: "Containers, Packages & Integrations",
+        icon: "box",
+        options: [
+          {
+            id: "install_docker",
+            type: "bool",
+            name: "Docker Engine",
+            flag: "--install-docker",
+            desc: "Installs Docker Engine with non-destructive JSON log rotation (10m x 3) in daemon.json.",
+            reboot: false
+          },
+          {
+            id: "docker_cgroupv2",
+            type: "bool",
+            name: "Docker Memory Cgroups",
+            flag: "--docker-cgroupv2",
+            desc: "Adds cgroup_enable=memory cgroup_memory=1 to cmdline.txt for container memory limits.",
+            reboot: true
+          },
+          {
+            id: "docker_buildx_multiarch",
+            type: "bool",
+            name: "Docker Multi-Arch Buildx",
+            flag: "--docker-buildx-multiarch",
+            desc: "Installs Debian-signed qemu-user-binfmt (Trixie) or qemu-user-static (Bookworm) for buildx.",
+            reboot: false
+          },
+          {
+            id: "install_cli_modern",
+            type: "bool",
+            name: "Modern CLI Bundle",
+            flag: "--install-cli-modern",
+            desc: "Installs ncdu, ripgrep, fd, bat, and neovim alongside core monitoring tools.",
+            reboot: false
+          },
+          {
+            id: "install_net_diag",
+            type: "bool",
+            name: "Network Diagnostics",
+            flag: "--install-net-diag",
+            desc: "Installs nmap, iperf3, and tcpdump for link testing and troubleshooting.",
+            reboot: false
+          },
+          {
+            id: "install_node_exporter",
+            type: "bool",
+            name: "Prometheus node_exporter",
+            flag: "--install-node-exporter",
+            desc: "Installs prometheus-node-exporter on :9100 (pairs with Pi 5 PMIC watts textfile metrics).",
+            reboot: false
+          },
+          {
+            id: "install_pi_connect",
+            type: "bool",
+            name: "Raspberry Pi Connect",
+            flag: "--install-pi-connect",
+            desc: "Installs Raspberry Pi Connect for browser-based WebRTC shell and screen sharing.",
+            reboot: false
+          },
+          {
+            id: "install_kiosk_monitor",
+            type: "bool",
+            name: "kiosk-monitor Watchdog",
+            flag: "--install-kiosk-monitor",
+            desc: "Installs kiosk-monitor, a self-healing fullscreen Chromium/VLC signage watchdog.",
+            reboot: false
+          },
+          {
+            id: "install_hailo",
+            type: "hailo",
+            name: "Hailo NPU Drivers",
+            flag: "--install-hailo [--hailo-hardware]",
+            desc: "Installs Hailo NPU stack with PCIe ID auto-detection for Hailo NPU HAT+ (hailo-all) or HAT+ 2 (hailo-h10-all).",
+            reboot: true,
+            span2: true
+          }
+        ]
+      },
+      {
+        id: "system",
+        title: "System & Display",
+        icon: "sliders",
+        options: [
+          {
+            id: "hostname",
+            type: "text",
+            name: "System Hostname",
+            flag: "--hostname <name>",
+            desc: "Sets the system hostname and updates /etc/hosts.",
+            placeholder: "e.g. pi5-homelab",
+            reboot: false,
+            validate: validHostname,
+            errorText: "RFC 1123 label: 1-63 letters, digits, hyphens"
+          },
+          {
+            id: "timezone",
+            type: "text",
+            name: "Timezone",
+            flag: "--timezone <tz>",
+            desc: "Configures system timezone via timedatectl.",
+            placeholder: "e.g. Europe/London",
+            datalist: ["UTC", "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Tokyo", "Australia/Sydney"],
+            reboot: false,
+            validate: validTimezone,
+            errorText: "Expected IANA zone such as UTC or Europe/London"
+          },
+          {
+            id: "locale",
+            type: "text",
+            name: "System Locale",
+            flag: "--locale <locale>",
+            desc: "Configures /etc/default/locale and generates the requested locale.",
+            placeholder: "e.g. en_GB.UTF-8",
+            datalist: ["en_GB.UTF-8", "en_US.UTF-8", "C.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "ja_JP.UTF-8"],
+            reboot: false,
+            span2: true,
+            validate: validLocale,
+            errorText: "Expected format like en_GB.UTF-8 or C.UTF-8"
+          },
+          {
+            id: "quiet_boot",
+            type: "bool",
+            name: "Quiet Boot",
+            flag: "--quiet-boot",
+            desc: "Hides the rainbow splash screen and silences kernel console chatter at boot.",
+            reboot: true
+          },
+          {
+            id: "disable_leds",
+            type: "bool",
+            name: "Disable Status LEDs",
+            flag: "--disable-leds",
+            desc: "Turns off activity, power, and ethernet LEDs for dark-room or rack deployments.",
+            reboot: true
+          },
+          {
+            id: "headless_gpu_mem",
+            type: "bool",
+            name: "Headless 16 MB GPU Split",
+            flag: "--headless-gpu-mem",
+            desc: "Sets gpu_mem=16 on Pi 4 / Pi 3 / Zero 2 to reclaim 50-240 MB RAM for the OS.",
+            reboot: true
+          },
+          {
+            id: "headless_power_save",
+            type: "bool",
+            name: "Headless Power Save",
+            flag: "--headless-power-save",
+            desc: "Sets camera_auto_detect=0, display_auto_detect=0, and dtparam=audio=off.",
+            reboot: true
+          },
+          {
+            id: "keep_screen_blanking",
+            type: "bool",
+            name: "Keep Screen Blanking",
+            flag: "--keep-screen-blanking",
+            desc: "Preserves default console, Wayland labwc, and X11 blanking behavior.",
+            reboot: false
+          },
+          {
+            id: "remove_cups",
+            type: "bool",
+            name: "Purge CUPS Printing",
+            flag: "--remove-cups",
+            desc: "Removes CUPS and printer-driver packages (auto-applied on non-desktop profiles).",
+            reboot: false
+          },
+          {
+            id: "cloud_init_finalize",
+            type: "bool",
+            name: "Finalize cloud-init",
+            flag: "--cloud-init-finalize",
+            desc: "Disables cloud-init after first boot so hostname and sudo changes stay intact.",
+            reboot: false
+          }
+        ]
+      }
+    ];
+
+    var ALL_OPTIONS = [];
+    var OPTION_MAP = {};
+    GROUPS.forEach(function (g) {
+      g.options.forEach(function (o) {
+        o.groupId = g.id;
+        ALL_OPTIONS.push(o);
+        OPTION_MAP[o.id] = o;
+      });
+    });
+
+    /* Application State */
+    function defaultState() {
+      return {
+        model: "pi5",
+        profile: "server",
+        bools: {
+          install_zram: true,
+          secure_ssh: true,
+          install_smartmontools: true,
+          install_node_exporter: true,
+          enable_dns_cache: true,
+          install_firewall: true,
+          install_omniban: true,
+          disable_leds: true,
+          headless_gpu_mem: true,
+          keep_screen_blanking: true
+        },
+        values: {
+          pcie_compat: "",
+          pi5_fan_mode: "",
+          clock_mode: "",
+          psu_max_current: "",
+          ssh_import_github: "",
+          sudo_policy: "",
+          zram_algo: "lz4",
+          wifi_country: "",
+          proxy_backend: "",
+          hailo_hardware: "auto",
+          hostname: "",
+          timezone: "",
+          locale: ""
+        },
+        activeTab: "preview"
+      };
+    }
+
+    var state = defaultState();
+
+    function applyProfileState(profileId) {
+      var prof = PROFILE_MAP[profileId] || PROFILE_MAP.custom;
+      state.profile = prof.id;
+      state.bools = {};
+      state.values.clock_mode = "";
+      prof.enables.forEach(function (key) {
+        if (key === "underclock") {
+          state.values.clock_mode = "underclock";
+        } else {
+          state.bools[key] = true;
+        }
+      });
+    }
+
+    function isOptionAvailable(optId) {
+      return compatFor(optId, MODEL_MAP[state.model]).ok;
+    }
+
+    function effectiveBool(optId) {
+      if (!isOptionAvailable(optId)) return false;
+      if (optId === "nvme_tune" && effectiveBool("pcie_no_aspm")) return true;
+      if (optId === "secure_ssh" && effectiveBool("ssh_key_only")) return true;
+      if (optId === "install_tailscale" && effectiveBool("tailscale_router_tune")) return true;
+      return Boolean(state.bools[optId]);
+    }
+
+    function effectiveValue(optId) {
+      if (!isOptionAvailable(optId)) return "";
+      var raw = (state.values[optId] || "").trim();
+      if (!raw) return "";
+      var opt = OPTION_MAP[optId];
+      if (opt && opt.validate && !opt.validate(raw)) return "";
+      return raw;
+    }
+
+    /* Determine whether the selected profile can be emitted cleanly as --profile <name> */
+    function isProfileIntact() {
+      if (!state.profile || state.profile === "custom") return false;
+      var prof = PROFILE_MAP[state.profile];
+      if (!prof) return false;
+      for (var i = 0; i < prof.enables.length; i++) {
+        var key = prof.enables[i];
+        if (key === "underclock") {
+          if (state.values.clock_mode !== "underclock") return false;
+        } else if (key === "headless_gpu_mem" && !MODEL_MAP[state.model].gpuSplit) {
+          /* pi-optimiser skips headless_gpu_mem cleanly on Pi 5 family even inside --profile */
+          continue;
+        } else if (!effectiveBool(key)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function shellArg(val) {
+      if (/^[A-Za-z0-9._:@\/+,=-]+$/.test(val)) return val;
+      return "'" + val.replace(/'/g, "'\\''") + "'";
+    }
+
+    function yamlQuote(val) {
+      return '"' + String(val).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+    }
+
+    /* Build exact CLI flags and compute counts + reboot state */
+    function computeOutputs() {
+      var model = MODEL_MAP[state.model];
+      var intact = isProfileIntact();
+      var prof = intact ? PROFILE_MAP[state.profile] : null;
+      var profSet = {};
+      if (prof) {
+        prof.enables.forEach(function (k) { profSet[k] = true; });
+      }
+
+      var flags = [];
+      var selectedCount = 0;
+      var rebootReasons = [];
+
+      function addReboot(label) {
+        if (rebootReasons.indexOf(label) === -1) rebootReasons.push(label);
+      }
+
+      if (prof) {
+        flags.push("--profile " + prof.id);
+      }
+
+      function emitBoolFlag(id, cliFlag, label, reboot, suppressedByImplier) {
+        var active = effectiveBool(id);
+        if (!active) return;
+        selectedCount++;
+        if (reboot) addReboot(label);
+        if (profSet[id]) return;
+        if (suppressedByImplier && effectiveBool(suppressedByImplier)) return;
+        flags.push(cliFlag);
+      }
+
+      /* Hardware */
+      emitBoolFlag("pi5_4k_pages", "--pi5-4k-pages", "4KB pages", true);
+      emitBoolFlag("nvme_boot", "--nvme-boot", "NVMe boot", true);
+      emitBoolFlag("pcie_gen3", "--pcie-gen3", "PCIe Gen 3", true);
+
+      var pcieCompat = effectiveValue("pcie_compat");
+      if (pcieCompat) {
+        selectedCount++;
+        addReboot("PCIe compat");
+        flags.push("--pcie-compat " + shellArg(pcieCompat));
+      }
+
+      emitBoolFlag("pcie_no_aspm", "--pcie-no-aspm", "PCIe ASPM off", true);
+      emitBoolFlag("nvme_tune", "--nvme-tune", "NVMe APST off", true, "pcie_no_aspm");
+
+      var fanMode = effectiveValue("pi5_fan_mode");
+      if (fanMode) {
+        selectedCount++;
+        addReboot("Pi 5 fan curve");
+        flags.push("--pi5-fan-mode " + fanMode);
+      }
+
+      var clockMode = state.values.clock_mode;
+      if (clockMode === "overclock") {
+        selectedCount++;
+        addReboot("Overclock");
+        flags.push("--overclock-conservative");
+      } else if (clockMode === "underclock") {
+        selectedCount++;
+        addReboot("Underclock");
+        if (!profSet.underclock) flags.push("--underclock");
+      }
+
+      var psuMax = effectiveValue("psu_max_current");
+      if (psuMax) {
+        selectedCount++;
+        addReboot("PSU max current");
+        flags.push("--psu-max-current " + psuMax);
+      }
+
+      emitBoolFlag("usb_max_current", "--usb-max-current", "USB max current", true);
+      emitBoolFlag("pi5_rtc_charge", "--pi5-rtc-charge", "RTC battery charge", true);
+      emitBoolFlag("power_off_halt", "--power-off-halt", "Power off on halt", true);
+      emitBoolFlag("watchdog", "--enable-watchdog", "Hardware watchdog", true);
+      emitBoolFlag("eeprom_update", "--eeprom-update", "EEPROM update", true);
+
+      /* Security */
+      emitBoolFlag("secure_ssh", "--secure-ssh", "SSH hardening", false, "ssh_key_only");
+      emitBoolFlag("ssh_key_only", "--ssh-key-only", "SSH key-only", false);
+
+      var ghUser = effectiveValue("ssh_import_github");
+      if (ghUser) {
+        selectedCount++;
+        flags.push("--ssh-import-github " + shellArg(ghUser));
+      }
+
+      emitBoolFlag("install_firewall", "--install-firewall", "UFW firewall", false);
+      emitBoolFlag("install_omniban", "--install-omniban", "omniban", false);
+      emitBoolFlag("hardened_sysctl", "--hardened-sysctl", "Hardened sysctl", false);
+
+      var sudoPol = state.values.sudo_policy;
+      if (sudoPol === "password-required") {
+        selectedCount++;
+        flags.push("--sudo-password-required");
+      } else if (sudoPol === "passwordless") {
+        selectedCount++;
+        flags.push("--sudo-passwordless");
+      }
+
+      /* Storage / Memory */
+      var zramOn = effectiveBool("install_zram");
+      var zramAlgo = state.values.zram_algo || "lz4";
+      if (zramOn) {
+        selectedCount++;
+        addReboot("ZRAM swap");
+        if (!profSet.install_zram) flags.push("--install-zram");
+        if (zramAlgo === "zstd") {
+          flags.push("--zram-algo zstd");
+        }
+      } else if (zramAlgo === "disabled") {
+        selectedCount++;
+        addReboot("Disable ZRAM");
+        flags.push("--zram-algo disabled");
+      }
+
+      emitBoolFlag("install_earlyoom", "--install-earlyoom", "earlyoom", false);
+      emitBoolFlag("usb_uas_quirks", "--usb-uas-quirks", "USB UAS quirks", true);
+      emitBoolFlag("install_smartmontools", "--install-smartmontools", "smartmontools", false);
+
+      /* Networking / VPN */
+      var tsOn = effectiveBool("install_tailscale");
+      var wgOn = effectiveBool("install_wireguard");
+      var bothVpn = tsOn && wgOn;
+
+      emitBoolFlag("install_tailscale", "--install-tailscale", "Tailscale", false, "tailscale_router_tune");
+      emitBoolFlag("tailscale_router_tune", "--tailscale-router-tune", "Tailscale router tune", false);
+      emitBoolFlag("install_wireguard", "--install-wireguard", "WireGuard", false);
+      if (bothVpn) {
+        flags.push("--allow-both-vpn");
+      }
+      emitBoolFlag("enable_dns_cache", "--enable-dns-cache", "DNS cache", false);
+      emitBoolFlag("wifi_powersave_off", "--wifi-powersave-off", "Wi-Fi power save off", true);
+
+      var wifiCC = effectiveValue("wifi_country");
+      if (wifiCC) {
+        selectedCount++;
+        flags.push("--wifi-country " + wifiCC);
+      }
+
+      emitBoolFlag("disable_bluetooth", "--disable-bluetooth", "Disable Bluetooth", true);
+      emitBoolFlag("disable_wifi", "--disable-wifi", "Disable Wi-Fi", true);
+      emitBoolFlag("disable_ipv6", "--disable-ipv6", "Disable IPv6", false);
+      emitBoolFlag("install_chrony", "--install-chrony", "Chrony NTP", false);
+
+      var proxyUrl = effectiveValue("proxy_backend");
+      if (proxyUrl) {
+        selectedCount++;
+        flags.push("--proxy-backend " + shellArg(proxyUrl));
+      }
+
+      /* Containers / Packages / Integrations */
+      emitBoolFlag("install_docker", "--install-docker", "Docker Engine", false);
+      emitBoolFlag("docker_cgroupv2", "--docker-cgroupv2", "Docker memory cgroups", true);
+      emitBoolFlag("docker_buildx_multiarch", "--docker-buildx-multiarch", "Docker buildx multiarch", false);
+      emitBoolFlag("install_cli_modern", "--install-cli-modern", "Modern CLI bundle", false);
+      emitBoolFlag("install_net_diag", "--install-net-diag", "Network diagnostics", false);
+      emitBoolFlag("install_node_exporter", "--install-node-exporter", "node_exporter", false);
+      emitBoolFlag("install_pi_connect", "--install-pi-connect", "Raspberry Pi Connect", false);
+      emitBoolFlag("install_kiosk_monitor", "--install-kiosk-monitor", "kiosk-monitor", false);
+
+      if (effectiveBool("install_hailo")) {
+        selectedCount++;
+        addReboot("Hailo NPU drivers");
+        var hailoHw = state.values.hailo_hardware || "auto";
+        flags.push("--install-hailo");
+        if (hailoHw !== "auto") {
+          flags.push("--hailo-hardware " + hailoHw);
+        }
+      }
+
+      /* System / Display */
+      var hn = effectiveValue("hostname");
+      if (hn) {
+        selectedCount++;
+        flags.push("--hostname " + shellArg(hn));
+      }
+      var tz = effectiveValue("timezone");
+      if (tz) {
+        selectedCount++;
+        flags.push("--timezone " + shellArg(tz));
+      }
+      var loc = effectiveValue("locale");
+      if (loc) {
+        selectedCount++;
+        flags.push("--locale " + shellArg(loc));
+      }
+
+      emitBoolFlag("quiet_boot", "--quiet-boot", "Quiet boot", true);
+      emitBoolFlag("disable_leds", "--disable-leds", "Disable LEDs", true);
+      emitBoolFlag("headless_gpu_mem", "--headless-gpu-mem", "Headless 16 MB GPU", true);
+      emitBoolFlag("headless_power_save", "--headless-power-save", "Headless power save", true);
+      emitBoolFlag("keep_screen_blanking", "--keep-screen-blanking", "Keep screen blanking", false);
+      emitBoolFlag("remove_cups", "--remove-cups", "Purge CUPS", false);
+      emitBoolFlag("cloud_init_finalize", "--cloud-init-finalize", "Finalize cloud-init", false);
+
+      /* Build YAML matching lib/util/config_yaml.sh schema v1 */
+      var yamlLines = [
+        "# pi-optimiser config — generated for " + model.name,
+        "# Apply: sudo pi-optimiser --no-tui --config /etc/pi-optimiser/config.yaml --yes",
+        "version: 1",
+        "profile: " + (intact ? state.profile : "custom")
+      ];
+
+      /* integrations */
+      var intLines = [];
+      if (effectiveBool("install_tailscale") && !profSet.install_tailscale) intLines.push("  tailscale: true");
+      if (effectiveBool("tailscale_router_tune")) intLines.push("  tailscale_router_tune: true");
+      if (effectiveBool("install_wireguard")) intLines.push("  wireguard: true");
+      if (bothVpn) intLines.push("  allow_both_vpn: true");
+
+      var dockerOn = effectiveBool("install_docker");
+      var dockerBx = effectiveBool("docker_buildx_multiarch");
+      var dockerCg = effectiveBool("docker_cgroupv2");
+      if (dockerOn || dockerBx || dockerCg) {
+        intLines.push("  docker:");
+        if (dockerOn) intLines.push("    enabled: true");
+        if (dockerBx) intLines.push("    buildx_multiarch: true");
+        if (dockerCg) intLines.push("    cgroup_v2: true");
+      }
+
+      if (zramOn && (!profSet.install_zram || zramAlgo !== "lz4")) {
+        intLines.push("  zram:");
+        intLines.push("    enabled: true");
+        intLines.push("    algo: " + zramAlgo);
+      } else if (!zramOn && zramAlgo === "disabled") {
+        intLines.push("  zram:");
+        intLines.push("    enabled: false");
+        intLines.push("    algo: disabled");
+      }
+
+      if (proxyUrl) intLines.push("  proxy_backend: " + yamlQuote(proxyUrl));
+      if (effectiveBool("install_node_exporter") && !profSet.install_node_exporter) intLines.push("  node_exporter: true");
+      if (effectiveBool("install_smartmontools") && !profSet.install_smartmontools) intLines.push("  smartmontools: true");
+      if (effectiveBool("install_cli_modern") && !profSet.install_cli_modern) intLines.push("  cli_modern: true");
+      if (effectiveBool("install_net_diag")) intLines.push("  net_diag: true");
+      if (effectiveBool("enable_dns_cache") && !profSet.enable_dns_cache) intLines.push("  dns_cache: true");
+      if (effectiveBool("install_pi_connect")) intLines.push("  pi_connect: true");
+      if (effectiveBool("install_hailo")) {
+        intLines.push("  hailo: true");
+        intLines.push("  hailo_hardware: " + yamlQuote(state.values.hailo_hardware || "auto"));
+      }
+      if (effectiveBool("install_chrony")) intLines.push("  chrony: true");
+      if (effectiveBool("disable_ipv6")) intLines.push("  disable_ipv6: true");
+      if (effectiveBool("install_omniban") && !profSet.install_omniban) intLines.push("  omniban: true");
+      if (effectiveBool("install_kiosk_monitor") && !profSet.install_kiosk_monitor) intLines.push("  kiosk_monitor: true");
+
+      if (intLines.length) {
+        yamlLines.push("integrations:");
+        yamlLines = yamlLines.concat(intLines);
+      }
+
+      /* hardware */
+      var hwLines = [];
+      if (clockMode === "overclock") hwLines.push("  overclock_conservative: true");
+      if (clockMode === "underclock" && !profSet.underclock) hwLines.push("  underclock: true");
+      if (fanMode) {
+        hwLines.push("  pi5_fan_profile: true");
+        hwLines.push("  pi5_fan_mode: " + yamlQuote(fanMode));
+      }
+      if (effectiveBool("pi5_4k_pages")) hwLines.push("  pi5_4k_pages: true");
+      if (effectiveBool("pi5_rtc_charge")) hwLines.push("  pi5_rtc_charge: true");
+      if (psuMax) hwLines.push("  psu_max_current: " + yamlQuote(psuMax));
+      if (effectiveBool("usb_max_current")) hwLines.push("  usb_max_current: true");
+      if (pcieCompat) hwLines.push("  pcie_compat: " + yamlQuote(pcieCompat));
+      if (effectiveBool("pcie_gen3")) hwLines.push("  pcie_gen3: true");
+      if (effectiveBool("watchdog") && !profSet.watchdog) hwLines.push("  watchdog: true");
+      if (effectiveBool("wifi_powersave_off") && !profSet.wifi_powersave_off) hwLines.push("  wifi_powersave_off: true");
+      if (effectiveBool("disable_bluetooth") && !profSet.disable_bluetooth) hwLines.push("  disable_bluetooth: true");
+      if (effectiveBool("quiet_boot") && !profSet.quiet_boot) hwLines.push("  quiet_boot: true");
+      if (effectiveBool("disable_leds") && !profSet.disable_leds) hwLines.push("  disable_leds: true");
+      if (effectiveBool("nvme_tune")) hwLines.push("  nvme_tune: true");
+      if (effectiveBool("headless_gpu_mem") && !profSet.headless_gpu_mem) hwLines.push("  headless_gpu_mem: true");
+      if (effectiveBool("usb_uas_quirks")) hwLines.push("  usb_uas_quirks: true");
+
+      if (hwLines.length) {
+        yamlLines.push("hardware:");
+        yamlLines = yamlLines.concat(hwLines);
+      }
+
+      /* storage */
+      var stLines = [];
+      if (effectiveBool("nvme_boot")) stLines.push("  nvme_boot: true");
+      if (effectiveBool("pcie_no_aspm")) stLines.push("  pcie_no_aspm: true");
+      if (stLines.length) {
+        yamlLines.push("storage:");
+        yamlLines = yamlLines.concat(stLines);
+      }
+
+      /* display */
+      if (effectiveBool("headless_power_save")) {
+        yamlLines.push("display:");
+        yamlLines.push("  headless_power_save: true");
+      }
+
+      /* network */
+      var netLines = [];
+      if (effectiveBool("disable_wifi")) netLines.push("  disable_wifi: true");
+      if (wifiCC) netLines.push("  wifi_country: " + yamlQuote(wifiCC));
+      if (netLines.length) {
+        yamlLines.push("network:");
+        yamlLines = yamlLines.concat(netLines);
+      }
+
+      /* firmware */
+      var fwLines = [];
+      if (effectiveBool("eeprom_update")) fwLines.push("  eeprom_update: true");
+      if (effectiveBool("power_off_halt")) fwLines.push("  power_off_halt: true");
+      if (fwLines.length) {
+        yamlLines.push("firmware:");
+        yamlLines = yamlLines.concat(fwLines);
+      }
+
+      /* security */
+      var secLines = [];
+      if (effectiveBool("secure_ssh") && !profSet.secure_ssh) secLines.push("  secure_ssh: true");
+      if (effectiveBool("ssh_key_only")) secLines.push("  ssh_key_only: true");
+      if (effectiveBool("hardened_sysctl")) secLines.push("  hardened_sysctl: true");
+      if (effectiveBool("install_firewall") && !profSet.install_firewall) secLines.push("  firewall: true");
+      if (sudoPol) secLines.push("  sudo_policy: " + yamlQuote(sudoPol));
+      if (ghUser) secLines.push("  ssh_import_github: " + yamlQuote(ghUser));
+      if (secLines.length) {
+        yamlLines.push("security:");
+        yamlLines = yamlLines.concat(secLines);
+      }
+
+      /* system */
+      var sysLines = [];
+      if (hn) sysLines.push("  hostname: " + yamlQuote(hn));
+      if (tz) sysLines.push("  timezone: " + yamlQuote(tz));
+      if (loc) sysLines.push("  locale: " + yamlQuote(loc));
+      if (effectiveBool("keep_screen_blanking") && !profSet.keep_screen_blanking) sysLines.push("  keep_screen_blanking: true");
+      if (effectiveBool("remove_cups")) sysLines.push("  remove_cups: true");
+      if (effectiveBool("cloud_init_finalize")) sysLines.push("  cloud_init_finalize: true");
+      if (effectiveBool("install_earlyoom")) sysLines.push("  earlyoom: true");
+      if (sysLines.length) {
+        yamlLines.push("system:");
+        yamlLines = yamlLines.concat(sysLines);
+      }
+
+      return {
+        flags: flags,
+        yaml: yamlLines.join("\n"),
+        selectedCount: selectedCount,
+        rebootReasons: rebootReasons,
+        bothVpn: bothVpn,
+        intact: intact
+      };
+    }
+
+    /* Format CLI commands nicely across lines when long */
+    function formatCmd(prefix, flags, suffix) {
+      var parts = [prefix].concat(flags);
+      if (suffix) parts.push(suffix);
+      var single = parts.join(" ");
+      if (single.length <= 72 || flags.length <= 2) return single;
+      var lines = [prefix + " \\"];
+      for (var i = 0; i < flags.length; i++) {
+        var isLast = (i === flags.length - 1) && !suffix;
+        lines.push("  " + flags[i] + (isLast ? "" : " \\"));
+      }
+      if (suffix) lines.push("  " + suffix);
+      return lines.join("\n");
+    }
+
+    /* URL Hash State Serialization */
+    function encodeStateToHash() {
+      var params = new URLSearchParams();
+      params.set("m", state.model);
+      var intact = isProfileIntact();
+      params.set("p", intact ? state.profile : "custom");
+
+      var activeBools = Object.keys(state.bools).filter(function (k) {
+        return state.bools[k];
+      }).sort();
+      if (activeBools.length) {
+        params.set("f", activeBools.join(","));
+      }
+
+      Object.keys(state.values).sort().forEach(function (k) {
+        var v = (state.values[k] || "").trim();
+        if (!v) return;
+        if (k === "zram_algo" && v === "lz4") return;
+        if (k === "hailo_hardware" && v === "auto") return;
+        params.set("v_" + k, v);
+      });
+
+      return "#" + params.toString();
+    }
+
+    function hydrateStateFromHash() {
+      var raw = window.location.hash ? window.location.hash.slice(1) : "";
+      if (!raw) return false;
+      var params = new URLSearchParams(raw);
+      var m = params.get("m");
+      var p = params.get("p");
+      if (!m && !p && !params.get("f")) return false;
+
+      state = defaultState();
+      state.bools = {};
+      if (m && MODEL_MAP[m]) state.model = m;
+      if (p && PROFILE_MAP[p]) {
+        state.profile = p;
+      } else {
+        state.profile = "custom";
+      }
+
+      var f = params.get("f");
+      if (f) {
+        f.split(",").forEach(function (k) {
+          if (OPTION_MAP[k]) state.bools[k] = true;
+        });
+      }
+
+      Object.keys(state.values).forEach(function (k) {
+        var val = params.get("v_" + k);
+        if (val !== null) {
+          state.values[k] = val;
+        }
+      });
+
+      return true;
+    }
+
+    function syncUrlHash() {
+      if (window.history && window.history.replaceState) {
+        try {
+          window.history.replaceState(null, "", encodeStateToHash());
+        } catch (e) {
+          /* Ignore restricted origins (e.g. file://) */
+        }
+      }
+    }
+
+    /* DOM Construction */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function buildModelsUI() {
+      var grid = document.getElementById("model-grid");
+      grid.innerHTML = MODELS.map(function (m) {
+        return '<button type="button" class="choice-btn" role="radio" aria-checked="false" data-model="' + m.id + '">' +
+          '<span class="choice-head"><span>' + escapeHtml(m.name) + '</span><span class="choice-tag">' + escapeHtml(m.tag) + '</span></span>' +
+          '<span class="choice-sub">' + escapeHtml(m.sub) + '</span>' +
+        '</button>';
+      }).join("");
+
+      grid.addEventListener("click", function (ev) {
+        var btn = ev.target.closest("[data-model]");
+        if (!btn) return;
+        state.model = btn.getAttribute("data-model");
+        renderAll(true);
+      });
+    }
+
+    function buildProfilesUI() {
+      var grid = document.getElementById("profile-grid");
+      grid.innerHTML = PROFILES.map(function (p) {
+        var countText = p.enables.length === 1 ? "1 opt" : (p.enables.length + " opts");
+        return '<button type="button" class="choice-btn profile-btn" role="radio" aria-checked="false" data-profile="' + p.id + '">' +
+          '<span class="choice-head"><span class="profile-name">' + escapeHtml(p.name) + '</span><span class="choice-tag">' + countText + '</span></span>' +
+          '<span class="choice-sub">' + escapeHtml(p.desc) + '</span>' +
+        '</button>';
+      }).join("");
+
+      grid.addEventListener("click", function (ev) {
+        var btn = ev.target.closest("[data-profile]");
+        if (!btn) return;
+        applyProfileState(btn.getAttribute("data-profile"));
+        renderAll(true);
+      });
+    }
+
+    function buildGroupsUI() {
+      var container = document.getElementById("groups-stack");
+      var html = GROUPS.map(function (group) {
+        var itemsHtml = group.options.map(function (opt) {
+          var spanCls = opt.span2 ? " span-2" : "";
+          var searchText = (opt.name + " " + opt.flag + " " + opt.desc + " " + opt.id).toLowerCase();
+          var badgesHtml = "";
+          if (opt.reboot) {
+            badgesHtml += '<span class="badge badge-slate">Reboot</span>';
+          }
+          if (opt.badges) {
+            opt.badges.forEach(function (b) {
+              badgesHtml += '<span class="badge ' + b.cls + '">' + escapeHtml(b.text) + '</span>';
+            });
+          }
+
+          if (opt.type === "bool") {
+            return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+              '<label class="opt-label">' +
+                '<input type="checkbox" class="opt-check" data-bool="' + opt.id + '">' +
+                '<span class="opt-text">' +
+                  '<span class="opt-head"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></span>' +
+                  '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+                '</span>' +
+              '</label>' +
+              '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+            '</div>';
+          }
+
+          if (opt.type === "zram") {
+            return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+              '<label class="opt-label">' +
+                '<input type="checkbox" class="opt-check" data-bool="install_zram">' +
+                '<span class="opt-text">' +
+                  '<span class="opt-head"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></span>' +
+                  '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+                '</span>' +
+              '</label>' +
+              '<div class="sub-control">' +
+                '<span class="sub-label">--zram-algo:</span>' +
+                '<div class="seg-group" data-seg="zram_algo">' +
+                  '<button type="button" class="seg-btn" data-val="lz4">lz4 (fast default)</button>' +
+                  '<button type="button" class="seg-btn" data-val="zstd">zstd (higher ratio)</button>' +
+                  '<button type="button" class="seg-btn" data-val="disabled">disabled (remove)</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+            '</div>';
+          }
+
+          if (opt.type === "hailo") {
+            return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+              '<label class="opt-label">' +
+                '<input type="checkbox" class="opt-check" data-bool="install_hailo">' +
+                '<span class="opt-text">' +
+                  '<span class="opt-head"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></span>' +
+                  '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+                '</span>' +
+              '</label>' +
+              '<div class="sub-control">' +
+                '<span class="sub-label">--hailo-hardware:</span>' +
+                '<div class="seg-group" data-seg="hailo_hardware">' +
+                  '<button type="button" class="seg-btn" data-val="auto">auto (PCIe detect)</button>' +
+                  '<button type="button" class="seg-btn" data-val="hat">hat (hailo-all)</button>' +
+                  '<button type="button" class="seg-btn" data-val="hat2">hat2 (hailo-h10-all)</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+            '</div>';
+          }
+
+          if (opt.type === "segment") {
+            var segBtns = opt.choices.map(function (c) {
+              return '<button type="button" class="seg-btn" data-val="' + escapeHtml(c.value) + '">' + escapeHtml(c.label) + '</button>';
+            }).join("");
+            return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+              '<div class="opt-text">' +
+                '<span class="opt-head"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></span>' +
+                '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+              '</div>' +
+              '<div class="control-row"><div class="seg-group" data-seg="' + opt.id + '">' + segBtns + '</div></div>' +
+              '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+            '</div>';
+          }
+
+          if (opt.type === "select") {
+            var optsHtml = opt.choices.map(function (c) {
+              return '<option value="' + escapeHtml(c.value) + '">' + escapeHtml(c.label) + '</option>';
+            }).join("");
+            return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+              '<div class="opt-text">' +
+                '<label class="opt-head" for="sel-' + opt.id + '"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></label>' +
+                '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+              '</div>' +
+              '<select id="sel-' + opt.id + '" class="field-select" data-select="' + opt.id + '">' + optsHtml + '</select>' +
+              '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+            '</div>';
+          }
+
+          /* text input */
+          var listAttr = opt.datalist ? ' list="dl-' + opt.id + '"' : "";
+          var dlHtml = "";
+          if (opt.datalist) {
+            dlHtml = '<datalist id="dl-' + opt.id + '">' + opt.datalist.map(function (item) {
+              return '<option value="' + escapeHtml(item) + '"></option>';
+            }).join("") + '</datalist>';
+          }
+          var extraAttrs = "";
+          if (opt.maxLength) extraAttrs += ' maxlength="' + opt.maxLength + '"';
+          if (opt.inputMode) extraAttrs += ' inputmode="' + opt.inputMode + '"';
+
+          return '<div class="opt-item' + spanCls + '" data-opt="' + opt.id + '" data-search="' + escapeHtml(searchText) + '">' +
+            '<div class="opt-text">' +
+              '<label class="opt-head" for="inp-' + opt.id + '"><span class="opt-name">' + escapeHtml(opt.name) + '</span><code class="opt-flag">' + escapeHtml(opt.flag) + '</code></label>' +
+              '<span class="opt-desc">' + escapeHtml(opt.desc) + '</span>' +
+            '</div>' +
+            '<input id="inp-' + opt.id + '" type="text" class="field-input" data-text="' + opt.id + '" placeholder="' + escapeHtml(opt.placeholder || "") + '" autocomplete="off" spellcheck="false"' + listAttr + extraAttrs + '>' +
+            dlHtml +
+            '<span class="field-error" data-err="' + opt.id + '">' + escapeHtml(opt.errorText || "Invalid value") + '</span>' +
+            '<div class="badges-row" data-badges="' + opt.id + '">' + badgesHtml + '</div>' +
+          '</div>';
+        }).join("");
+
+        var noticeHtml = group.hasVpnNotice
+          ? '<div class="inline-notice" id="vpn-both-notice">Tailscale and WireGuard are both selected &mdash; automatically appending <code>--allow-both-vpn</code> (<code>allow_both_vpn: true</code>) so both VPN tasks pass mutex validation.</div>'
+          : "";
+
+        return '<div class="opt-group" data-group="' + group.id + '">' +
+          '<button type="button" class="group-toggle" aria-expanded="true">' +
+            '<span class="group-title-left">' + ICONS[group.icon] + '<span>' + escapeHtml(group.title) + '</span></span>' +
+            '<span class="group-meta"><span class="group-count" data-group-count="' + group.id + '">0 selected</span>' + ICONS.chevron + '</span>' +
+          '</button>' +
+          '<div class="group-body">' + noticeHtml + itemsHtml + '</div>' +
+        '</div>';
+      }).join("");
+
+      container.innerHTML = html;
+
+      /* Delegated Events for Groups */
+      container.addEventListener("click", function (ev) {
+        var toggle = ev.target.closest(".group-toggle");
+        if (toggle) {
+          var grp = toggle.closest(".opt-group");
+          var collapsed = grp.classList.toggle("collapsed");
+          toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+          return;
+        }
+
+        var segBtn = ev.target.closest(".seg-btn");
+        if (segBtn && !segBtn.disabled) {
+          var segGroup = segBtn.closest("[data-seg]");
+          var key = segGroup.getAttribute("data-seg");
+          var val = segBtn.getAttribute("data-val");
+          state.values[key] = val;
+
+          if (key === "zram_algo") {
+            if (val === "disabled") {
+              state.bools.install_zram = false;
+            } else {
+              state.bools.install_zram = true;
+            }
+          } else if (key === "hailo_hardware") {
+            if (isOptionAvailable("install_hailo")) {
+              state.bools.install_hailo = true;
+            }
+          }
+
+          renderAll(true);
+        }
+      });
+
+      container.addEventListener("change", function (ev) {
+        var el = ev.target;
+        if (el.hasAttribute("data-bool")) {
+          var id = el.getAttribute("data-bool");
+          state.bools[id] = el.checked;
+          if (id === "install_zram" && el.checked && state.values.zram_algo === "disabled") {
+            state.values.zram_algo = "lz4";
+          }
+          renderAll(true);
+        } else if (el.hasAttribute("data-select")) {
+          var selId = el.getAttribute("data-select");
+          state.values[selId] = el.value;
+          renderAll(true);
+        }
+      });
+
+      container.addEventListener("input", function (ev) {
+        var el = ev.target;
+        if (el.hasAttribute("data-text")) {
+          var tid = el.getAttribute("data-text");
+          var opt = OPTION_MAP[tid];
+          var v = el.value;
+          if (opt && opt.uppercase) {
+            v = v.toUpperCase();
+            if (el.value !== v) el.value = v;
+          }
+          state.values[tid] = v;
+          renderAll(true);
+        }
+      });
+    }
+
+    function renderAll(updateHash) {
+      var model = MODEL_MAP[state.model];
+      var out = computeOutputs();
+
+      /* 1. Models */
+      document.querySelectorAll("[data-model]").forEach(function (btn) {
+        var active = btn.getAttribute("data-model") === state.model;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      document.getElementById("model-banner").innerHTML =
+        '<strong>' + escapeHtml(model.name) + ':</strong> ' + escapeHtml(model.note);
+
+      /* 2. Profiles */
+      var activeProfileId = out.intact ? state.profile : "custom";
+      document.querySelectorAll("[data-profile]").forEach(function (btn) {
+        var active = btn.getAttribute("data-profile") === activeProfileId;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      var profileHint = document.getElementById("profile-hint");
+      if (state.profile !== "custom" && !out.intact) {
+        profileHint.textContent = "Customised from " + state.profile + " — emitting explicit flags so unchecked items stay off";
+      } else if (activeProfileId !== "custom") {
+        profileHint.textContent = "Profile --profile " + activeProfileId + " active; additional selections layer cleanly on top";
+      } else {
+        profileHint.textContent = "Custom build — only explicitly chosen options are emitted";
+      }
+
+      /* 3. Option cards & compatibility */
+      var groupCounts = {};
+      GROUPS.forEach(function (g) { groupCounts[g.id] = 0; });
+
+      ALL_OPTIONS.forEach(function (opt) {
+        var card = document.querySelector('[data-opt="' + opt.id + '"]');
+        if (!card) return;
+        var compat = compatFor(opt.id, model);
+        var disabled = !compat.ok;
+        card.classList.toggle("is-disabled", disabled);
+
+        /* Rebuild dynamic compatibility / implied badges cleanly */
+        var badgesEl = card.querySelector('[data-badges="' + opt.id + '"]');
+        var badges = [];
+        if (disabled) {
+          badges.push('<span class="badge badge-disabled">' + escapeHtml(compat.reason) + '</span>');
+        } else {
+          if (compat.warn) {
+            badges.push('<span class="badge badge-amber">' + escapeHtml(compat.warn) + '</span>');
+          }
+          if (opt.impliedBy && effectiveBool(opt.impliedBy)) {
+            badges.push('<span class="badge badge-emerald">Implied by ' + escapeHtml(OPTION_MAP[opt.impliedBy].flag) + '</span>');
+          }
+          if (opt.reboot) {
+            badges.push('<span class="badge badge-slate">Reboot</span>');
+          }
+          if (opt.badges) {
+            opt.badges.forEach(function (b) {
+              badges.push('<span class="badge ' + b.cls + '">' + escapeHtml(b.text) + '</span>');
+            });
+          }
+        }
+        if (badgesEl) badgesEl.innerHTML = badges.join("");
+
+        var active = false;
+        if (opt.type === "bool") {
+          var cb = card.querySelector('[data-bool="' + opt.id + '"]');
+          var implied = Boolean(opt.impliedBy && effectiveBool(opt.impliedBy));
+          cb.disabled = disabled || implied;
+          cb.checked = !disabled && effectiveBool(opt.id);
+          active = cb.checked;
+        } else if (opt.type === "zram") {
+          var zcb = card.querySelector('[data-bool="install_zram"]');
+          zcb.disabled = disabled;
+          zcb.checked = !disabled && Boolean(state.bools.install_zram);
+          var zalgo = state.values.zram_algo || "lz4";
+          card.querySelectorAll('[data-seg="zram_algo"] .seg-btn').forEach(function (b) {
+            b.disabled = disabled;
+            b.classList.toggle("active", !disabled && b.getAttribute("data-val") === zalgo && (zcb.checked || zalgo === "disabled"));
+          });
+          active = !disabled && (zcb.checked || zalgo === "disabled");
+        } else if (opt.type === "hailo") {
+          var hcb = card.querySelector('[data-bool="install_hailo"]');
+          hcb.disabled = disabled;
+          hcb.checked = !disabled && Boolean(state.bools.install_hailo);
+          var hhw = state.values.hailo_hardware || "auto";
+          card.querySelectorAll('[data-seg="hailo_hardware"] .seg-btn').forEach(function (b) {
+            b.disabled = disabled;
+            b.classList.toggle("active", !disabled && hcb.checked && b.getAttribute("data-val") === hhw);
+          });
+          active = !disabled && hcb.checked;
+        } else if (opt.type === "segment") {
+          var sval = disabled ? "" : (state.values[opt.id] || "");
+          card.querySelectorAll('[data-seg="' + opt.id + '"] .seg-btn').forEach(function (b) {
+            b.disabled = disabled;
+            b.classList.toggle("active", b.getAttribute("data-val") === sval);
+          });
+          active = Boolean(sval);
+        } else if (opt.type === "select") {
+          var sel = card.querySelector('[data-select="' + opt.id + '"]');
+          sel.disabled = disabled;
+          sel.value = disabled ? "" : (state.values[opt.id] || "");
+          active = !disabled && Boolean(sel.value);
+        } else if (opt.type === "text") {
+          var inp = card.querySelector('[data-text="' + opt.id + '"]');
+          var err = card.querySelector('[data-err="' + opt.id + '"]');
+          inp.disabled = disabled;
+          var rawVal = state.values[opt.id] || "";
+          if (inp.value !== rawVal) inp.value = rawVal;
+          var trimmed = rawVal.trim();
+          var isInvalid = !disabled && Boolean(trimmed) && opt.validate && !opt.validate(trimmed);
+          inp.classList.toggle("invalid", Boolean(isInvalid));
+          if (err) err.classList.toggle("visible", Boolean(isInvalid));
+          active = !disabled && Boolean(trimmed) && !isInvalid;
+        }
+
+        card.classList.toggle("is-active", active);
+        if (active) groupCounts[opt.groupId]++;
+      });
+
+      /* Group active counters */
+      GROUPS.forEach(function (g) {
+        var el = document.querySelector('[data-group-count="' + g.id + '"]');
+        if (!el) return;
+        var n = groupCounts[g.id];
+        el.textContent = n + " selected";
+        el.classList.toggle("has-active", n > 0);
+      });
+
+      /* VPN mutex auto-banner */
+      var vpnNotice = document.getElementById("vpn-both-notice");
+      if (vpnNotice) vpnNotice.classList.toggle("visible", out.bothVpn);
+
+      /* Status pills */
+      document.getElementById("pill-model").textContent = model.shortName;
+      document.getElementById("pill-count").textContent = out.selectedCount + (out.selectedCount === 1 ? " option" : " options");
+      document.getElementById("mobile-jump-count").textContent = "(" + out.selectedCount + ")";
+
+      var rebootPill = document.getElementById("pill-reboot");
+      if (out.rebootReasons.length > 0) {
+        rebootPill.className = "badge badge-amber";
+        rebootPill.textContent = "Reboot required (" + out.rebootReasons.length + ")";
+        rebootPill.title = "Reboot-triggering selections: " + out.rebootReasons.join(", ");
+      } else {
+        rebootPill.className = "badge badge-emerald";
+        rebootPill.textContent = "No extra reboot";
+        rebootPill.title = "None of your opt-in flags require a reboot (initial default boot/swap tasks may still request one on first run).";
+      }
+
+      /* Output Commands */
+      document.getElementById("out-diff").textContent = formatCmd("sudo pi-optimiser --diff", out.flags, "");
+      document.getElementById("out-dryrun").textContent = formatCmd("sudo pi-optimiser --dry-run", out.flags, "");
+      document.getElementById("out-apply").textContent = formatCmd("sudo pi-optimiser", out.flags, "--yes");
+
+      /* YAML Output */
+      document.getElementById("out-yaml").textContent = out.yaml;
+      document.getElementById("out-yaml-apply").textContent =
+        "sudo mkdir -p /etc/pi-optimiser\n" +
+        "sudo tee /etc/pi-optimiser/config.yaml > /dev/null <<'EOF'\n" +
+        out.yaml + "\n" +
+        "EOF\n" +
+        "sudo chmod 600 /etc/pi-optimiser/config.yaml\n" +
+        "sudo pi-optimiser --validate-config /etc/pi-optimiser/config.yaml\n" +
+        "sudo pi-optimiser --no-tui --config /etc/pi-optimiser/config.yaml --yes";
+
+      if (updateHash) syncUrlHash();
+    }
+
+    /* Tabs */
+    function initTabs() {
+      var tabs = document.querySelectorAll("[data-tab]");
+      tabs.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = btn.getAttribute("data-tab");
+          state.activeTab = target;
+          tabs.forEach(function (t) {
+            var active = t.getAttribute("data-tab") === target;
+            t.classList.toggle("active", active);
+            t.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          document.querySelectorAll(".tab-pane").forEach(function (p) {
+            p.classList.toggle("active", p.id === "pane-" + target);
+          });
+        });
+      });
+    }
+
+    /* Clipboard Helper */
+    function copyText(text, btn, defaultLabel, successLabel) {
+      function flash() {
+        btn.classList.add("copied");
+        if (defaultLabel && successLabel) {
+          var span = btn.querySelector("span") || btn;
+          span.textContent = successLabel;
+          setTimeout(function () {
+            btn.classList.remove("copied");
+            span.textContent = defaultLabel;
+          }, 1500);
+        } else {
+          var orig = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(function () {
+            btn.classList.remove("copied");
+            btn.textContent = orig;
+          }, 1500);
+        }
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(flash, function () {
+          fallbackCopy(text, flash);
+        });
+      } else {
+        fallbackCopy(text, flash);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch (e) {
+        /* ignore */
+      }
+      document.body.removeChild(ta);
+      if (cb) cb();
+    }
+
+    function initActions() {
+      document.querySelectorAll(".copy-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-copy-target");
+          var el = document.getElementById(id);
+          if (el) copyText(el.textContent, btn);
+        });
+      });
+
+      document.getElementById("share-btn").addEventListener("click", function () {
+        syncUrlHash();
+        var url = window.location.href.split("#")[0] + encodeStateToHash();
+        copyText(url, this, "Share Link", "Link Copied!");
+      });
+
+      document.getElementById("reset-btn").addEventListener("click", function () {
+        var keepModel = state.model;
+        state = defaultState();
+        state.model = keepModel;
+        applyProfileState("custom");
+        document.getElementById("opt-filter").value = "";
+        applySearchFilter("");
+        renderAll(true);
+      });
+
+      document.getElementById("download-yaml-btn").addEventListener("click", function () {
+        var yaml = computeOutputs().yaml + "\n";
+        var blob = new Blob([yaml], { type: "application/x-yaml;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "config.yaml";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      });
+
+      document.getElementById("expand-all-btn").addEventListener("click", function () {
+        document.querySelectorAll(".opt-group").forEach(function (g) {
+          g.classList.remove("collapsed");
+          var t = g.querySelector(".group-toggle");
+          if (t) t.setAttribute("aria-expanded", "true");
+        });
+      });
+
+      document.getElementById("collapse-all-btn").addEventListener("click", function () {
+        document.querySelectorAll(".opt-group").forEach(function (g) {
+          g.classList.add("collapsed");
+          var t = g.querySelector(".group-toggle");
+          if (t) t.setAttribute("aria-expanded", "false");
+        });
+      });
+
+      document.getElementById("opt-filter").addEventListener("input", function () {
+        applySearchFilter(this.value);
+      });
+    }
+
+    function applySearchFilter(raw) {
+      var q = (raw || "").trim().toLowerCase();
+      document.querySelectorAll(".opt-group").forEach(function (grp) {
+        var visible = 0;
+        grp.querySelectorAll(".opt-item").forEach(function (item) {
+          var hay = item.getAttribute("data-search") || "";
+          var match = !q || hay.indexOf(q) !== -1;
+          item.classList.toggle("is-hidden", !match);
+          if (match) visible++;
+        });
+        grp.style.display = (visible > 0 || !q) ? "" : "none";
+        if (q && visible > 0) {
+          grp.classList.remove("collapsed");
+          var t = grp.querySelector(".group-toggle");
+          if (t) t.setAttribute("aria-expanded", "true");
+        }
+      });
+    }
+
+    /* Boot */
+    buildModelsUI();
+    buildProfilesUI();
+    buildGroupsUI();
+    initTabs();
+    initActions();
+    hydrateStateFromHash();
+    renderAll(false);
+
+    window.addEventListener("hashchange", function () {
+      if (hydrateStateFromHash()) {
+        renderAll(false);
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
