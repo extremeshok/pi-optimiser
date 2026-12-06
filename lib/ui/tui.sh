@@ -158,6 +158,26 @@ _pi_tui_gate_active() {
       [[ ${INSTALL_ZRAM:-0} -ne 0 || "${ZRAM_ALGO_OVERRIDE:-}" == "disabled" ]]
       return
       ;;
+    pi5_power_override)
+      [[ ${PI5_POWER_OVERRIDE:-0} -ne 0 || -n "${PSU_MAX_CURRENT:-}" || ${USB_MAX_CURRENT:-0} -ne 0 ]]
+      return
+      ;;
+    headless_power)
+      [[ ${HEADLESS_POWER_SET:-0} -ne 0 || ${HEADLESS_POWER_SAVE:-0} -ne 0 || ${DISABLE_WIFI:-0} -ne 0 ]]
+      return
+      ;;
+    nvme_tune)
+      [[ ${NVME_TUNE:-0} -ne 0 || ${PCIE_NO_ASPM:-0} -ne 0 ]]
+      return
+      ;;
+    secure_ssh)
+      [[ ${SECURE_SSH:-0} -ne 0 || ${SSH_KEY_ONLY:-0} -ne 0 ]]
+      return
+      ;;
+    tailscale)
+      [[ ${INSTALL_TAILSCALE:-0} -ne 0 || ${TAILSCALE_ROUTER_TUNE:-0} -ne 0 ]]
+      return
+      ;;
   esac
   local gate=${PI_TASK_GATE_VAR[$1]:-}
   [[ -z "$gate" ]] && return 1
@@ -381,26 +401,317 @@ _pi_tui_form_ssh_import() {
   esac
 }
 
-_pi_tui_forms_menu() {
+_pi_tui_form_zram_algo() {
   local choice
+  choice=$(_whiptail --title "ZRAM algorithm" \
+    --menu "Select ZRAM compression algorithm (or disable ZRAM):" 14 68 3 \
+      lz4      "lz4 (fast, default)" \
+      zstd     "zstd (higher compression ratio)" \
+      disabled "disabled (tear down ZRAM config)" \
+    3>&1 1>&2 2>&3) || return 0
+  case $choice in
+    lz4)
+      ZRAM_ALGO_OVERRIDE=""
+      INSTALL_ZRAM=1
+      ;;
+    zstd)
+      ZRAM_ALGO_OVERRIDE="zstd"
+      INSTALL_ZRAM=1
+      ;;
+    disabled)
+      ZRAM_ALGO_OVERRIDE="disabled"
+      INSTALL_ZRAM=0
+      ;;
+  esac
+}
+
+_pi_tui_form_wifi_country() {
+  local cc
+  cc=$(_whiptail --title "Wi-Fi country code" \
+    --inputbox "2-letter ISO 3166-1 alpha-2 country code (e.g. GB, US; empty to clear):" 10 72 "${WIFI_COUNTRY:-}" \
+    3>&1 1>&2 2>&3) || return 0
+  if [[ -z "$cc" ]]; then
+    WIFI_COUNTRY=""
+    return 0
+  fi
+  cc=${cc^^}
+  if ! validate_wifi_country "$cc"; then
+    _whiptail --title "Wi-Fi country code" --msgbox \
+      "Invalid country code: $cc\n\nExpected 2-letter ISO 3166-1 alpha-2 code (e.g. GB, US, DE)." 10 64
+    return 0
+  fi
+  WIFI_COUNTRY=$cc
+}
+
+_pi_tui_form_psu_max_current() {
+  local val
+  val=$(_whiptail --title "Pi 5 PSU max current" \
+    --inputbox "Non-PD PSU current limit in mA (3000..5000; empty to clear):" 10 68 "${PSU_MAX_CURRENT:-}" \
+    3>&1 1>&2 2>&3) || return 0
+  if [[ -z "$val" ]]; then
+    PSU_MAX_CURRENT=""
+    if [[ ${USB_MAX_CURRENT:-0} -eq 0 ]]; then
+      PI5_POWER_OVERRIDE=0
+    fi
+    return 0
+  fi
+  if ! validate_psu_max_current "$val"; then
+    _whiptail --title "Pi 5 PSU max current" --msgbox \
+      "Invalid PSU current limit: $val\n\nExpected an integer between 3000 and 5000 mA." 10 64
+    return 0
+  fi
+  PSU_MAX_CURRENT=$((10#$val))
+  PI5_POWER_OVERRIDE=1
+}
+
+_pi_tui_form_pcie_compat() {
+  local choice
+  choice=$(_whiptail --title "Pi 5 PCIe compatibility overlays" \
+    --menu "Choose PCIe compatibility overlays for [pi5]:" 15 72 4 \
+      no-mip            "Disable MSI-X interrupt proxy (ASM1166 SATA, switches)" \
+      32bit-dma         "Force 32-bit DMA addressing for legacy PCIe cards" \
+      no-mip,32bit-dma  "Enable both no-mip and 32bit-dma overlays" \
+      clear             "Clear PCIe compatibility overlays" \
+    3>&1 1>&2 2>&3) || return 0
+  if [[ "$choice" == "clear" ]]; then
+    PCIE_COMPAT=""
+    return 0
+  fi
+  if ! validate_pcie_compat "$choice"; then
+    _whiptail --title "Pi 5 PCIe compatibility overlays" --msgbox \
+      "Invalid PCIe compatibility mode: $choice" 8 60
+    return 0
+  fi
+  PCIE_COMPAT=$choice
+}
+
+_pi_tui_form_pi5_fan_mode() {
+  local choice
+  choice=$(_whiptail --title "Pi 5 fan curve preset" \
+    --menu "Choose Pi 5 PWM fan curve mode:" 14 68 3 \
+      quiet      "Quiet (55 / 65 / 72 / 78 C)" \
+      balanced   "Balanced (50 / 60 / 67 / 75 C, default)" \
+      aggressive "Aggressive (45 / 55 / 62 / 70 C)" \
+    3>&1 1>&2 2>&3) || return 0
+  if ! validate_fan_mode "$choice"; then
+    _whiptail --title "Pi 5 fan curve preset" --msgbox \
+      "Invalid fan mode: $choice" 8 50
+    return 0
+  fi
+  PI5_FAN_MODE=$choice
+  # shellcheck disable=SC2034  # consumed by run_pi5_fan after TUI apply
+  INSTALL_PI5_FAN_PROFILE=1
+}
+
+_pi_tui_form_thermal() {
+  local choice val
   while true; do
-    choice=$(_whiptail --title "Values" \
-      --menu "Set values for opt-in tasks (current values shown):" \
-        $PI_WHIP_HEIGHT $PI_WHIP_WIDTH 8 \
-        hostname  "Hostname: ${REQUESTED_HOSTNAME:-<unset>}" \
-        timezone  "Timezone: ${REQUESTED_TIMEZONE:-<unset>}" \
-        locale    "Locale: ${REQUESTED_LOCALE:-<unset>}" \
-        proxy     "Proxy backend: ${PROXY_BACKEND:-<unset>}" \
-        ssh_keys  "SSH import: gh=${SSH_IMPORT_GITHUB:-} url=${SSH_IMPORT_URL:-}" \
-        back      "<- Back to main menu" \
+    choice=$(_whiptail --title "Thermal thresholds" \
+      --menu "Firmware thermal settings (empty clears a field):" 15 68 5 \
+        temp_limit      "temp_limit (40..85 C): ${TEMP_LIMIT:-<unset>}" \
+        temp_soft_limit "temp_soft_limit (40..85 C): ${TEMP_SOFT_LIMIT:-<unset>}" \
+        initial_turbo   "initial_turbo (0..60 s): ${INITIAL_TURBO:-<unset>}" \
+        clear           "Clear all thermal thresholds" \
+        back            "<- Back to Values" \
       3>&1 1>&2 2>&3) || return 0
     case $choice in
-      hostname) _pi_tui_form_hostname ;;
-      timezone) _pi_tui_form_timezone ;;
-      locale)   _pi_tui_form_locale ;;
-      proxy)    _pi_tui_form_proxy ;;
-      ssh_keys) _pi_tui_form_ssh_import ;;
-      back|"") return 0 ;;
+      temp_limit)
+        val=$(_whiptail --title "temp_limit" \
+          --inputbox "Hard thermal limit in degrees C (40..85; empty to clear):" 10 64 "${TEMP_LIMIT:-}" \
+          3>&1 1>&2 2>&3) || continue
+        if [[ -z "$val" ]]; then
+          TEMP_LIMIT=""
+        elif validate_int_range "$val" 40 85; then
+          TEMP_LIMIT=$((10#$val))
+        else
+          _whiptail --title "temp_limit" --msgbox "Expected integer in 40..85." 8 50
+        fi
+        ;;
+      temp_soft_limit)
+        val=$(_whiptail --title "temp_soft_limit" \
+          --inputbox "Soft thermal limit in degrees C (40..85; empty to clear):" 10 64 "${TEMP_SOFT_LIMIT:-}" \
+          3>&1 1>&2 2>&3) || continue
+        if [[ -z "$val" ]]; then
+          TEMP_SOFT_LIMIT=""
+        elif validate_int_range "$val" 40 85; then
+          TEMP_SOFT_LIMIT=$((10#$val))
+        else
+          _whiptail --title "temp_soft_limit" --msgbox "Expected integer in 40..85." 8 50
+        fi
+        ;;
+      initial_turbo)
+        val=$(_whiptail --title "initial_turbo" \
+          --inputbox "Early-boot turbo window in seconds (0..60; empty to clear):" 10 64 "${INITIAL_TURBO:-}" \
+          3>&1 1>&2 2>&3) || continue
+        if [[ -z "$val" ]]; then
+          INITIAL_TURBO=""
+        elif validate_int_range "$val" 0 60; then
+          INITIAL_TURBO=$((10#$val))
+        else
+          _whiptail --title "initial_turbo" --msgbox "Expected integer in 0..60." 8 50
+        fi
+        ;;
+      clear)
+        TEMP_LIMIT=""
+        TEMP_SOFT_LIMIT=""
+        INITIAL_TURBO=""
+        ;;
+      back|"")
+        break
+        ;;
+    esac
+    if [[ -n "${TEMP_LIMIT:-}" || -n "${TEMP_SOFT_LIMIT:-}" || -n "${INITIAL_TURBO:-}" ]]; then
+      THERMAL_THRESHOLDS_SET=1
+    else
+      # shellcheck disable=SC2034  # consumed by run_thermal_thresholds after TUI apply
+      THERMAL_THRESHOLDS_SET=0
+    fi
+  done
+}
+
+_pi_tui_form_sudo_policy() {
+  local choice
+  choice=$(_whiptail --title "Sudo password policy" \
+    --menu "Select Raspberry Pi sudo password policy:" 14 70 3 \
+      password-required "Require password for sudo (remove NOPASSWD drop-ins)" \
+      passwordless      "Restore passwordless sudo for the sudo group" \
+      unset             "Leave sudo policy unchanged" \
+    3>&1 1>&2 2>&3) || return 0
+  case $choice in
+    password-required)
+      SUDO_POLICY_SET=1
+      SUDO_POLICY_REQUIRED=1
+      SUDO_POLICY_PASSWORDLESS=0
+      ;;
+    passwordless)
+      SUDO_POLICY_SET=1
+      SUDO_POLICY_REQUIRED=0
+      SUDO_POLICY_PASSWORDLESS=1
+      ;;
+    unset)
+      SUDO_POLICY_SET=0
+      SUDO_POLICY_REQUIRED=0
+      SUDO_POLICY_PASSWORDLESS=0
+      ;;
+  esac
+}
+
+_pi_tui_form_hailo_hardware() {
+  local choice
+  choice=$(_whiptail --title "Hailo hardware family" \
+    --menu "Choose Hailo NPU hardware target (Pi 5):" 14 68 3 \
+      auto "Auto-detect installed/PCIe Hailo hardware (default)" \
+      hat  "Hailo Kit / HAT+ (hailo-all)" \
+      hat2 "Hailo HAT+ 2 (hailo-h10-all)" \
+    3>&1 1>&2 2>&3) || return 0
+  case $choice in
+    auto|hat|hat2)
+      HAILO_HARDWARE=$choice
+      # shellcheck disable=SC2034  # consumed by run_hailo after TUI apply
+      INSTALL_HAILO=1
+      ;;
+  esac
+}
+
+_pi_tui_form_usb_gadget() {
+  local choice
+  choice=$(_whiptail --title "USB Ethernet gadget mode" \
+    --menu "Configure Debian 13+ USB Ethernet gadget mode:" 14 68 3 \
+      enable  "Enable USB Ethernet gadget mode" \
+      disable "Disable USB Ethernet gadget mode" \
+      unset   "Leave USB gadget mode unchanged" \
+    3>&1 1>&2 2>&3) || return 0
+  case $choice in
+    enable)
+      USB_GADGET_SET=1
+      USB_GADGET_ENABLE=1
+      USB_GADGET_DISABLE=0
+      ;;
+    disable)
+      USB_GADGET_SET=1
+      USB_GADGET_ENABLE=0
+      USB_GADGET_DISABLE=1
+      ;;
+    unset)
+      USB_GADGET_SET=0
+      USB_GADGET_ENABLE=0
+      USB_GADGET_DISABLE=0
+      ;;
+  esac
+}
+
+_pi_tui_form_usb_uas_extra() {
+  local val
+  val=$(_whiptail --title "USB UAS quirks extra VID:PID list" \
+    --inputbox "Comma-separated VID:PID pairs (e.g. 152d:0578,174c:55aa; empty to clear):" 10 74 "${USB_UAS_EXTRA:-}" \
+    3>&1 1>&2 2>&3) || return 0
+  if [[ -z "$val" ]]; then
+    USB_UAS_EXTRA=""
+    return 0
+  fi
+  if ! validate_usb_uas_list "$val"; then
+    _whiptail --title "USB UAS quirks" --msgbox \
+      "Invalid VID:PID list: $val\n\nExpected comma-separated hex pairs like 152d:0578,174c:55aa." 10 68
+    return 0
+  fi
+  USB_UAS_EXTRA=$val
+  # shellcheck disable=SC2034  # consumed by run_usb_uas_quirks after TUI apply
+  USB_UAS_QUIRKS=1
+}
+
+_pi_tui_forms_menu() {
+  local choice sudo_lbl gadget_lbl thermal_lbl
+  while true; do
+    sudo_lbl="<unset>"
+    if [[ ${SUDO_POLICY_PASSWORDLESS:-0} -eq 1 ]]; then
+      sudo_lbl="passwordless"
+    elif [[ ${SUDO_POLICY_REQUIRED:-0} -eq 1 ]]; then
+      sudo_lbl="password-required"
+    fi
+    gadget_lbl="<unset>"
+    if [[ ${USB_GADGET_DISABLE:-0} -eq 1 ]]; then
+      gadget_lbl="disable"
+    elif [[ ${USB_GADGET_ENABLE:-0} -eq 1 ]]; then
+      gadget_lbl="enable"
+    fi
+    thermal_lbl="limit=${TEMP_LIMIT:-unset} soft=${TEMP_SOFT_LIMIT:-unset} turbo=${INITIAL_TURBO:-unset}"
+    choice=$(_whiptail --title "Values" \
+      --menu "Set values for opt-in tasks (current values shown):" \
+        $PI_WHIP_HEIGHT $PI_WHIP_WIDTH $PI_WHIP_MENU_ROWS \
+        hostname        "Hostname: ${REQUESTED_HOSTNAME:-<unset>}" \
+        timezone        "Timezone: ${REQUESTED_TIMEZONE:-<unset>}" \
+        locale          "Locale: ${REQUESTED_LOCALE:-<unset>}" \
+        proxy           "Proxy backend: ${PROXY_BACKEND:-<unset>}" \
+        ssh_keys        "SSH import: gh=${SSH_IMPORT_GITHUB:-} url=${SSH_IMPORT_URL:-}" \
+        zram_algo       "ZRAM algorithm: ${ZRAM_ALGO_OVERRIDE:-lz4}" \
+        wifi_country    "Wi-Fi country: ${WIFI_COUNTRY:-<unset>}" \
+        psu_max_current "Pi 5 PSU max current (mA): ${PSU_MAX_CURRENT:-<unset>}" \
+        pcie_compat     "Pi 5 PCIe compat overlays: ${PCIE_COMPAT:-<unset>}" \
+        pi5_fan_mode    "Pi 5 fan curve mode: ${PI5_FAN_MODE:-balanced}" \
+        thermal         "Thermal limits: ${thermal_lbl}" \
+        sudo_policy     "Sudo password policy: ${sudo_lbl}" \
+        hailo_hardware  "Hailo hardware family: ${HAILO_HARDWARE:-auto}" \
+        usb_gadget      "USB Ethernet gadget: ${gadget_lbl}" \
+        usb_uas_extra   "USB UAS extra VID:PID: ${USB_UAS_EXTRA:-<unset>}" \
+        back            "<- Back to main menu" \
+      3>&1 1>&2 2>&3) || return 0
+    case $choice in
+      hostname)        _pi_tui_form_hostname ;;
+      timezone)        _pi_tui_form_timezone ;;
+      locale)          _pi_tui_form_locale ;;
+      proxy)           _pi_tui_form_proxy ;;
+      ssh_keys)        _pi_tui_form_ssh_import ;;
+      zram_algo)       _pi_tui_form_zram_algo ;;
+      wifi_country)    _pi_tui_form_wifi_country ;;
+      psu_max_current) _pi_tui_form_psu_max_current ;;
+      pcie_compat)     _pi_tui_form_pcie_compat ;;
+      pi5_fan_mode)    _pi_tui_form_pi5_fan_mode ;;
+      thermal)         _pi_tui_form_thermal ;;
+      sudo_policy)     _pi_tui_form_sudo_policy ;;
+      hailo_hardware)  _pi_tui_form_hailo_hardware ;;
+      usb_gadget)      _pi_tui_form_usb_gadget ;;
+      usb_uas_extra)   _pi_tui_form_usb_uas_extra ;;
+      back|"")         return 0 ;;
     esac
   done
 }
@@ -490,6 +801,12 @@ _pi_tui_apply() {
   local tid gate
   local _preserve_wifi=0 _preserve_bt=0 _preserve_zram_disabled=0 _preserve_zram_algo=""
   local _preserve_usb_gadget_mode="" _preserve_sudo_policy_mode=""
+  local _preserve_psu_max="" _preserve_usb_max=0
+  local _preserve_headless_save=0 _preserve_disable_wifi=0
+  local _preserve_pcie_compat="" _preserve_wifi_country=""
+  local _preserve_pcie_no_aspm=0 _preserve_ssh_key_only=0 _preserve_ts_router=0
+  local _preserve_temp_limit="" _preserve_temp_soft="" _preserve_initial_turbo=""
+  local _preserve_uas_extra=""
   if [[ -n "${PI_TUI_SELECTED[wifi_bt_power]:-}" ]]; then
     _preserve_wifi=${WIFI_POWERSAVE_OFF:-0}
     _preserve_bt=${DISABLE_BLUETOOTH:-0}
@@ -518,6 +835,37 @@ _pi_tui_apply() {
     elif [[ ${SUDO_POLICY_REQUIRED:-0} -eq 1 ]]; then
       _preserve_sudo_policy_mode="password-required"
     fi
+  fi
+  if [[ -n "${PI_TUI_SELECTED[pi5_power_override]:-}" ]]; then
+    _preserve_psu_max=${PSU_MAX_CURRENT:-}
+    _preserve_usb_max=${USB_MAX_CURRENT:-0}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[headless_power]:-}" ]]; then
+    _preserve_headless_save=${HEADLESS_POWER_SAVE:-0}
+    _preserve_disable_wifi=${DISABLE_WIFI:-0}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[pcie_compat]:-}" ]]; then
+    _preserve_pcie_compat=${PCIE_COMPAT:-}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[wifi_country]:-}" ]]; then
+    _preserve_wifi_country=${WIFI_COUNTRY:-}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[nvme_tune]:-}" ]]; then
+    _preserve_pcie_no_aspm=${PCIE_NO_ASPM:-0}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[secure_ssh]:-}" ]]; then
+    _preserve_ssh_key_only=${SSH_KEY_ONLY:-0}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[tailscale]:-}" ]]; then
+    _preserve_ts_router=${TAILSCALE_ROUTER_TUNE:-0}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[thermal_thresholds]:-}" ]]; then
+    _preserve_temp_limit=${TEMP_LIMIT:-}
+    _preserve_temp_soft=${TEMP_SOFT_LIMIT:-}
+    _preserve_initial_turbo=${INITIAL_TURBO:-}
+  fi
+  if [[ -n "${PI_TUI_SELECTED[usb_uas_quirks]:-}" ]]; then
+    _preserve_uas_extra=${USB_UAS_EXTRA:-}
   fi
   # For every category the operator visited, reset that category's
   # binary gates to 0 first. Ticked items in the loop below then
@@ -548,10 +896,57 @@ _pi_tui_apply() {
         SUDO_POLICY_PASSWORDLESS=0
         continue
         ;;
+      pi5_power_override)
+        PI5_POWER_OVERRIDE=0
+        PSU_MAX_CURRENT=""
+        USB_MAX_CURRENT=0
+        continue
+        ;;
+      headless_power)
+        HEADLESS_POWER_SET=0
+        HEADLESS_POWER_SAVE=0
+        DISABLE_WIFI=0
+        continue
+        ;;
+      pcie_compat)
+        PCIE_COMPAT=""
+        continue
+        ;;
+      wifi_country)
+        WIFI_COUNTRY=""
+        continue
+        ;;
+      nvme_tune)
+        NVME_TUNE=0
+        PCIE_NO_ASPM=0
+        continue
+        ;;
+      secure_ssh)
+        SECURE_SSH=0
+        SSH_KEY_ONLY=0
+        continue
+        ;;
+      tailscale)
+        INSTALL_TAILSCALE=0
+        TAILSCALE_ROUTER_TUNE=0
+        continue
+        ;;
+      thermal_thresholds)
+        THERMAL_THRESHOLDS_SET=0
+        TEMP_LIMIT=""
+        TEMP_SOFT_LIMIT=""
+        INITIAL_TURBO=""
+        continue
+        ;;
+      usb_uas_quirks)
+        USB_UAS_QUIRKS=0
+        USB_UAS_EXTRA=""
+        continue
+        ;;
     esac
     gate=${PI_TASK_GATE_VAR[$tid]:-}
     case $gate in
-      ""|REQUESTED_HOSTNAME|REQUESTED_TIMEZONE|REQUESTED_LOCALE|PROXY_BACKEND|SSH_IMPORT_GITHUB|SSH_IMPORT_URL)
+      ""|REQUESTED_HOSTNAME|REQUESTED_TIMEZONE|REQUESTED_LOCALE|PROXY_BACKEND|SSH_IMPORT_GITHUB|SSH_IMPORT_URL|PCIE_COMPAT|WIFI_COUNTRY)
         : # No gate or value-typed — don't reset.
         ;;
       *)
@@ -612,10 +1007,83 @@ _pi_tui_apply() {
         fi
         continue
         ;;
+      pi5_power_override)
+        PI5_POWER_OVERRIDE=1
+        [[ -n "$_preserve_psu_max" ]] && PSU_MAX_CURRENT=$_preserve_psu_max
+        if [[ $_preserve_usb_max -eq 1 ]]; then
+          USB_MAX_CURRENT=1
+        fi
+        # Default to USB max current override if ticked fresh without a
+        # PSU current limit set via Values.
+        if [[ -z "${PSU_MAX_CURRENT:-}" && ${USB_MAX_CURRENT:-0} -eq 0 ]]; then
+          USB_MAX_CURRENT=1
+        fi
+        continue
+        ;;
+      headless_power)
+        HEADLESS_POWER_SET=1
+        if [[ $_preserve_headless_save -eq 1 ]]; then
+          HEADLESS_POWER_SAVE=1
+        fi
+        if [[ $_preserve_disable_wifi -eq 1 ]]; then
+          DISABLE_WIFI=1
+        fi
+        # Default to headless power-save (never turn on DISABLE_WIFI
+        # implicitly when ticked fresh in the Display checklist).
+        if [[ ${HEADLESS_POWER_SAVE:-0} -eq 0 && ${DISABLE_WIFI:-0} -eq 0 ]]; then
+          HEADLESS_POWER_SAVE=1
+        fi
+        continue
+        ;;
+      pcie_compat)
+        PCIE_COMPAT=$_preserve_pcie_compat
+        continue
+        ;;
+      wifi_country)
+        WIFI_COUNTRY=$_preserve_wifi_country
+        continue
+        ;;
+      nvme_tune)
+        NVME_TUNE=1
+        if [[ $_preserve_pcie_no_aspm -eq 1 ]]; then
+          PCIE_NO_ASPM=1
+        fi
+        continue
+        ;;
+      secure_ssh)
+        SECURE_SSH=1
+        if [[ $_preserve_ssh_key_only -eq 1 ]]; then
+          SSH_KEY_ONLY=1
+        fi
+        continue
+        ;;
+      tailscale)
+        INSTALL_TAILSCALE=1
+        if [[ $_preserve_ts_router -eq 1 ]]; then
+          TAILSCALE_ROUTER_TUNE=1
+        fi
+        continue
+        ;;
+      thermal_thresholds)
+        TEMP_LIMIT=$_preserve_temp_limit
+        TEMP_SOFT_LIMIT=$_preserve_temp_soft
+        INITIAL_TURBO=$_preserve_initial_turbo
+        if [[ -n "$TEMP_LIMIT" || -n "$TEMP_SOFT_LIMIT" || -n "$INITIAL_TURBO" ]]; then
+          # shellcheck disable=SC2034  # consumed by run_thermal_thresholds after TUI apply
+          THERMAL_THRESHOLDS_SET=1
+        fi
+        continue
+        ;;
+      usb_uas_quirks)
+        # shellcheck disable=SC2034  # consumed by run_usb_uas_quirks after TUI apply
+        USB_UAS_QUIRKS=1
+        USB_UAS_EXTRA=$_preserve_uas_extra
+        continue
+        ;;
     esac
     gate=${PI_TASK_GATE_VAR[$tid]:-}
     case $gate in
-      ""|REQUESTED_HOSTNAME|REQUESTED_TIMEZONE|REQUESTED_LOCALE|PROXY_BACKEND|SSH_IMPORT_GITHUB|SSH_IMPORT_URL)
+      ""|REQUESTED_HOSTNAME|REQUESTED_TIMEZONE|REQUESTED_LOCALE|PROXY_BACKEND|SSH_IMPORT_GITHUB|SSH_IMPORT_URL|PCIE_COMPAT|WIFI_COUNTRY)
         : # No gate_var, or a string-valued gate set via the forms menu.
         ;;
       *)
@@ -661,8 +1129,8 @@ _pi_tui_apply() {
       "The selected tasks conflict.\n\n${mutex_msg}\n\nUncheck one side and try again." 16 72
     return 0
   fi
+  _whiptail --yesno "Apply ${#ONLY_TASKS[@]} selected task(s) now?\n\nConfirming saves config to ${PI_CONFIG_DEFAULT:-/etc/pi-optimiser/config.yaml}." 10 64 || return 0
   pi_config_save
-  _whiptail --yesno "Apply ${#ONLY_TASKS[@]} selected task(s) now?\n\nConfig saved to /etc/pi-optimiser/config.yaml." 10 60 || return 0
   # Signal main() to fall through and run the loop.
   PI_TUI_READY_TO_RUN=1
   return 0
@@ -671,35 +1139,48 @@ _pi_tui_apply() {
 # Render `print_status` output into a scrollable textbox. Wrapped in its
 # own function so the RETURN trap fires when this function returns (not
 # only when pi_tui_main returns), guaranteeing the tempfile is cleaned
-# even on whiptail error. A matching EXIT trap catches Ctrl+C while the
-# textbox is up.
+# even on whiptail error. The INT trap cleans up without clearing main()'s
+# EXIT cleanup handler.
 _pi_tui_show_status() {
-  local tmp
+  local tmp _rm_cmd _int_cmd
   tmp=$(mktemp -t pi-optimiser-tui.XXXXXX) || return 0
+  printf -v _rm_cmd 'rm -f -- %q' "$tmp"
+  printf -v _int_cmd 'rm -f -- %q; exit 130' "$tmp"
   # shellcheck disable=SC2064
-  trap "rm -f -- '$tmp'" RETURN
+  trap "$_rm_cmd" RETURN
   # shellcheck disable=SC2064
-  trap "rm -f -- '$tmp'; trap - EXIT; exit 130" INT
+  trap "$_int_cmd" INT
   print_status > "$tmp" 2>&1
   _whiptail --title "Status" --textbox "$tmp" $PI_WHIP_HEIGHT $PI_WHIP_WIDTH || true
   trap - INT
 }
 
-# Render `pi_check_update` into a textbox and, on confirm, stream
-# `pi_self_update` into a programbox. Same trap discipline as above.
+# Render `pi_check_update` into a textbox and, on confirm, run
+# `pi_self_update` into a temp log and display the result via --textbox
+# (whiptail does not support dialog's --programbox).
 _pi_tui_show_update() {
-  local tmp
+  local tmp out _rm_cmd _int_cmd
   tmp=$(mktemp -t pi-optimiser-tui.XXXXXX) || return 0
+  out=$(mktemp -t pi-optimiser-tui-update.XXXXXX) || { rm -f -- "$tmp"; return 0; }
+  printf -v _rm_cmd 'rm -f -- %q %q' "$tmp" "$out"
+  printf -v _int_cmd 'rm -f -- %q %q; exit 130' "$tmp" "$out"
   # shellcheck disable=SC2064
-  trap "rm -f -- '$tmp'" RETURN
+  trap "$_rm_cmd" RETURN
   # shellcheck disable=SC2064
-  trap "rm -f -- '$tmp'; trap - EXIT; exit 130" INT
+  trap "$_int_cmd" INT
   pi_check_update > "$tmp" 2>&1 || true
   _whiptail --title "Check for updates" --textbox "$tmp" 18 78 || true
-  trap - INT
   if _whiptail --yesno "Run --update now?" 8 40; then
-    pi_self_update 2>&1 | tail -40 | _whiptail --title "Update result" --programbox 20 78
+    local update_rc=0
+    pi_self_update > "$out" 2>&1 || update_rc=$?
+    if [[ $update_rc -eq 0 ]]; then
+      printf '\n[Update completed successfully]\n' >> "$out"
+    else
+      printf '\n[Update exited with status %d]\n' "$update_rc" >> "$out"
+    fi
+    _whiptail --title "Update result" --textbox "$out" $PI_WHIP_HEIGHT $PI_WHIP_WIDTH || true
   fi
+  trap - INT
 }
 
 pi_tui_main() {
@@ -739,9 +1220,17 @@ pi_tui_main() {
     case $choice in
       storage)   _pi_tui_category storage          "Storage & filesystems" ;;
       system)    _pi_tui_category system           "System" ;;
-      network)   _pi_tui_category network          "Networking" ;;
+      network)
+        _pi_tui_category network          "Networking"
+        if [[ -n "${PI_TUI_SELECTED[wifi_country]:-}" && -z "${WIFI_COUNTRY:-}" ]]; then
+          _pi_tui_form_wifi_country
+        fi
+        ;;
       hardware)
         _pi_tui_category hardware-clocks "Hardware & clocks"
+        if [[ -n "${PI_TUI_SELECTED[pcie_compat]:-}" && -z "${PCIE_COMPAT:-}" ]]; then
+          _pi_tui_form_pcie_compat
+        fi
         if [[ -n "${PI_TUI_SELECTED[oc_conservative]:-}" && -n "${PI_TUI_SELECTED[underclock]:-}" ]]; then
           local _clk
           _clk=$(_whiptail --title "Clock conflict" \

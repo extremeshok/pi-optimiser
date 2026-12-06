@@ -44,6 +44,10 @@ _pi_optimiser() {
     --enable-usb-gadget --disable-usb-gadget --cloud-init-finalize
     --sudo-password-required --sudo-passwordless
     --install-omniban --install-kiosk-monitor
+    --pi5-4k-pages --pi5-rtc-charge --psu-max-current --usb-max-current
+    --nvme-boot --pcie-compat --pcie-no-aspm --pi5-fan-mode
+    --install-earlyoom --headless-power-save --disable-wifi
+    --hardened-sysctl --wifi-country --ssh-key-only --tailscale-router-tune
     --completion --help --version
   "
 
@@ -84,6 +88,22 @@ _pi_optimiser() {
       ;;
     --hailo-hardware)
       COMPREPLY=( $(compgen -W "auto hat hat2" -- "$cur") )
+      return 0
+      ;;
+    --pi5-fan-mode)
+      COMPREPLY=( $(compgen -W "quiet balanced aggressive" -- "$cur") )
+      return 0
+      ;;
+    --pcie-compat)
+      COMPREPLY=( $(compgen -W "no-mip 32bit-dma no-mip,32bit-dma" -- "$cur") )
+      return 0
+      ;;
+    --psu-max-current)
+      COMPREPLY=( $(compgen -W "3000 4500 5000" -- "$cur") )
+      return 0
+      ;;
+    --wifi-country)
+      COMPREPLY=( $(compgen -W "AU CA DE ES FR GB IT JP NL PL SE US" -- "$cur") )
       return 0
       ;;
     --config|--validate-config|--restore)
@@ -204,6 +224,21 @@ _pi_optimiser() {
     '--sudo-passwordless[restore passwordless sudo for the sudo group]'
     '--install-omniban[install omniban firewall/IDS ban manager]'
     '--install-kiosk-monitor[install kiosk-monitor fullscreen kiosk watchdog]'
+    '--pi5-4k-pages[Pi 5: switch to 4KB kernel pages (kernel8.img)]'
+    '--pi5-rtc-charge[Pi 5: enable 3.0V RTC ML2020 battery trickle charge]'
+    '--psu-max-current[Pi 5 EEPROM: non-PD PSU current limit in mA]:mA:(3000 4500 5000)'
+    '--usb-max-current[Pi 5: lift USB-A current cap (usb_max_current_enable=1)]'
+    '--nvme-boot[Pi 5: configure EEPROM NVMe boot order and PCIE_PROBE=1]'
+    '--pcie-compat[Pi 5 PCIe compatibility overlays]:modes:(no-mip 32bit-dma no-mip,32bit-dma)'
+    '--pcie-no-aspm[disable PCIe ASPM/L0s alongside NVMe APST]'
+    '--pi5-fan-mode[Pi 5 PWM fan curve preset]:mode:(quiet balanced aggressive)'
+    '--install-earlyoom[install and enable earlyoom OOM protection]'
+    '--headless-power-save[disable camera/display auto-detect and audio]'
+    '--disable-wifi[disable onboard Wi-Fi overlay (refuses on wlan default route)]'
+    '--hardened-sysctl[apply kernel network and memory security hardening sysctl]'
+    '--wifi-country[set Wi-Fi regulatory domain ISO country code]:country:(AU CA DE ES FR GB IT JP NL PL SE US)'
+    '--ssh-key-only[disable SSH password auth (requires verified authorized_keys)]'
+    '--tailscale-router-tune[enable IP forwarding and UDP GRO offload for Tailscale]'
     '--completion[emit completion script]:shell:(bash zsh)'
     '--help[show help]'
     '--version[show version]'

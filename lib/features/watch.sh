@@ -62,6 +62,10 @@ pi_watch_loop() {
   [[ "${PI_WATCH:-0}" == "1" ]] || return 0
   local target
   target=$(_pi_watch_target)
+  if [[ ${DRY_RUN:-0} -eq 1 ]]; then
+    log_info "[dry-run] would start watch loop monitoring $target"
+    return 0
+  fi
   log_info "watch: monitoring $target for changes (Ctrl-C to exit)"
   # Strip --watch from the child argv so the re-run does one pass and
   # exits instead of recursing into another watcher.

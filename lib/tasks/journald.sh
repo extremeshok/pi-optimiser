@@ -23,7 +23,9 @@ RuntimeMaxUse=50M
 SystemMaxUse=50M
 MaxRetentionSec=1week
 CFG
-  systemctl restart systemd-journald >/dev/null 2>&1 || log_warn "systemd-journald restart failed"
+  if unit_exists systemd-journald.service; then
+    systemctl restart systemd-journald >/dev/null 2>&1 || log_warn "systemd-journald restart failed"
+  fi
   # Storage=volatile keeps the journal in RAM to spare the SD card, but
   # that means logs do NOT survive a reboot. Make the tradeoff explicit
   # so an operator debugging a crash isn't surprised by an empty journal.

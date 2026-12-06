@@ -54,7 +54,7 @@ CFG
   # No immediate start — settings only apply after reboot, so batch
   # the reload with any other unit changes at end of run.
   pi_mark_daemon_reload_needed
-  log_info "Configured systemd RuntimeWatchdogSec=15; active after reboot"
+  log_info "Configured systemd RuntimeWatchdogSec=15. Reboot required for watchdog to take effect."
   write_json_field "$CONFIG_OPTIMISER_STATE" "watchdog.enabled" "true"
 }
 

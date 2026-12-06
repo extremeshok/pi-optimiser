@@ -218,8 +218,11 @@ parts.append("# --- begin pi-optimiser bundle ---\n")
 parts.append("PI_OPTIMISER_BUNDLED=1\n")
 parts.append("export PI_OPTIMISER_BUNDLED\n")
 parts.append('SCRIPT_DIR="${PI_OPTIMISER_SCRIPT_DIR:-/opt/pi-optimiser/current}"\n')
+parts.append('# shellcheck disable=SC2034  # retained for bundled callers expecting directory vars\n')
 parts.append('LIB_UTIL_DIR="$SCRIPT_DIR/lib/util"\n')
+parts.append('# shellcheck disable=SC2034  # retained for bundled callers expecting directory vars\n')
 parts.append('LIB_FEATURES_DIR="$SCRIPT_DIR/lib/features"\n')
+parts.append('# shellcheck disable=SC2034  # retained for bundled callers expecting directory vars\n')
 parts.append('LIB_UI_DIR="$SCRIPT_DIR/lib/ui"\n')
 
 def inline(label, path):
@@ -264,6 +267,7 @@ pi_load_tasks() { :; }  # tasks were already sourced above
 pi_load_manifest() {
   PI_TASK_ORDER=()
   local line id
+  local -A _manifest_seen=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%%#*}
     line=${line//[[:space:]]/}
@@ -273,9 +277,10 @@ pi_load_manifest() {
       exit 1
     fi
     PI_TASK_ORDER+=("$line")
+    _manifest_seen[$line]=1
   done <<< "$PI_EMBEDDED_MANIFEST"
   for id in "${!PI_TASK_DESC[@]}"; do
-    if ! printf '%s\n' "${PI_TASK_ORDER[@]}" | grep -qx "$id"; then
+    if [[ -z "${_manifest_seen[$id]:-}" ]]; then
       PI_TASK_ORDER+=("$id")
     fi
   done

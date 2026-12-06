@@ -1,6 +1,6 @@
 # >>> pi-task
 # id: usb_gadget
-# version: 1.0.0
+# version: 1.1.0
 # description: Enable or disable Raspberry Pi USB Ethernet gadget mode
 # category: network
 # default_enabled: 0
@@ -13,7 +13,7 @@
 pi_task_register usb_gadget \
   description="Enable or disable Raspberry Pi USB Ethernet gadget mode" \
   category=network \
-  version=1.0.0 \
+  version=1.1.0 \
   default_enabled=0 \
   flags="--enable-usb-gadget,--disable-usb-gadget" \
   gate_var=USB_GADGET_SET \
@@ -25,6 +25,27 @@ _usb_gadget_mode() {
   else
     printf '%s\n' "enable"
   fi
+}
+
+pi_usb_gadget_value_changed() {
+  [[ ${USB_GADGET_SET:-0} -eq 1 ]] || return 1
+  local want="enabled"
+  [[ $(_usb_gadget_mode) == "disable" ]] && want="disabled"
+  local stored
+  stored=$(read_json_field "$CONFIG_OPTIMISER_STATE" "network.usb_gadget" 2>/dev/null || echo "")
+  [[ "$stored" != "$want" ]]
+}
+
+_usb_gadget_os_supported() {
+  if [[ "${OS_CODENAME:-}" == "trixie" ]]; then
+    return 0
+  fi
+  local ver=""
+  if [[ -r /etc/os-release ]]; then
+    ver=$(awk -F= '/^VERSION_ID=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || true)
+  fi
+  ver=${ver%%.*}
+  [[ "$ver" =~ ^[0-9]+$ ]] && (( 10#$ver >= 13 ))
 }
 
 _usb_gadget_model_supported() {
@@ -52,8 +73,9 @@ run_usb_gadget() {
   local mode
   mode=$(_usb_gadget_mode)
   if [[ $mode == "enable" ]]; then
-    if [[ ${OS_CODENAME:-} != "trixie" ]]; then
-      log_info "USB gadget helper is supported on Raspberry Pi OS Trixie; skipping on ${OS_CODENAME:-unknown}"
+    load_os_release
+    if ! _usb_gadget_os_supported; then
+      log_info "USB gadget helper requires Debian 13 (Trixie) or newer; skipping on ${OS_CODENAME:-unknown}"
       pi_skip_reason "unsupported OS release"
       return 2
     fi

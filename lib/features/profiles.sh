@@ -64,6 +64,7 @@ pi_validate_config() {
 import os, sys
 path = os.environ["CFG_PATH"]
 known_top = {"version", "profile", "integrations", "hardware",
+             "storage", "display", "network",
              "firmware", "security", "system", "refresh",
              "metrics", "freeze_tasks"}
 seen = set()
@@ -85,6 +86,20 @@ PY
   return 0
 }
 
+# Return 0 if the host is Debian 13 (Trixie) or newer. Used by --self-test
+# to check OS preconditions for Trixie+ tasks such as usb_gadget.
+_pi_self_test_debian_13_plus() {
+  if [[ "${OS_CODENAME:-}" == "trixie" ]]; then
+    return 0
+  fi
+  local ver=""
+  if [[ -r /etc/os-release ]]; then
+    ver=$(awk -F= '/^VERSION_ID=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || true)
+  fi
+  ver=${ver%%.*}
+  [[ "$ver" =~ ^[0-9]+$ ]] && (( 10#$ver >= 13 ))
+}
+
 # Run every task's preconditions read-only so the operator can see
 # which tasks would apply without any side effects. Emits a compact
 # per-task pass/fail/skip table.
@@ -104,7 +119,7 @@ pi_self_test() {
   echo "  root device     ${SYSTEM_BOOT_DEVICE:-unknown}"
   echo "  config.txt      ${CONFIG_TXT_FILE:-/boot/firmware/config.txt}"
   echo "  cmdline.txt     ${CMDLINE_FILE:-/boot/firmware/cmdline.txt}"
-  echo "  lock file       /var/lock/pi-optimiser.lock"
+  echo "  lock file       /run/pi-optimiser/lock"
   echo "  schema version  v$(pi_state_schema_version)"
   if (( ${#missing_bins[@]} > 0 )); then
     echo "  MISSING BINS    ${missing_bins[*]}"
@@ -123,14 +138,48 @@ pi_self_test() {
       ok="SKIP (power/thermal blocker)"
       any_fail=1
     fi
-    # Pi5-only tasks on non-Pi5
+    # Model and OS preconditions
     case "$tid" in
-      pi5_fan|pcie_gen3)
-        is_pi5 || { ok="SKIP (not Pi5)"; any_fail=1; }
+      pi5_fan)
+        if ! is_pi5; then
+          ok="SKIP (not Pi 5)"
+          any_fail=1
+        elif is_pi500; then
+          ok="SKIP (fanless Pi 500/500+)"
+          any_fail=1
+        fi
         ;;
-    esac
-    # EEPROM tasks on non-Pi4/5
-    case "$tid" in
+      pcie_gen3|nvme_boot|pcie_compat)
+        if ! is_pi5; then
+          ok="SKIP (not Pi 5)"
+          any_fail=1
+        elif is_pi500 && ! is_pi500_plus; then
+          ok="SKIP (base Pi 500 has no PCIe/M.2 slot)"
+          any_fail=1
+        fi
+        ;;
+      power_off_halt)
+        if ! is_pi5; then
+          ok="SKIP (not Pi 5)"
+          any_fail=1
+        elif is_cm5; then
+          ok="SKIP (unsafe on CM5)"
+          any_fail=1
+        fi
+        ;;
+      hailo|pi5_4k_pages|pi5_rtc_battery|pi5_power_override)
+        is_pi5 || { ok="SKIP (not Pi 5)"; any_fail=1; }
+        ;;
+      headless_gpu_mem)
+        if is_pi5; then
+          ok="SKIP (Pi 5 unified memory)"
+          any_fail=1
+        fi
+        ;;
+      usb_gadget)
+        _pi_self_test_debian_13_plus \
+          || { ok="SKIP (requires Debian 13+)"; any_fail=1; }
+        ;;
       eeprom_config|eeprom_refresh)
         pi_supports_eeprom \
           || { ok="SKIP (no EEPROM support)"; any_fail=1; }
@@ -189,6 +238,7 @@ pi_show_effective_config() {
   fi
   if [[ ${PI_OUTPUT_JSON:-0} -eq 1 ]]; then
     V_TAILSCALE="${INSTALL_TAILSCALE:-0}" \
+    V_TAILSCALE_ROUTER_TUNE="${TAILSCALE_ROUTER_TUNE:-0}" \
     V_DOCKER="${INSTALL_DOCKER:-0}" \
     V_DOCKER_BUILDX="${DOCKER_BUILDX_MULTIARCH:-0}" \
     V_DOCKER_CGV2="${DOCKER_CGROUPV2:-0}" \
@@ -212,13 +262,27 @@ pi_show_effective_config() {
     V_UNDERCLOCK="${REQUEST_UNDERCLOCK:-0}" \
     V_WATCHDOG="${INSTALL_WATCHDOG:-0}" \
     V_PI5FAN="${INSTALL_PI5_FAN_PROFILE:-0}" \
+    V_PI5_FAN_MODE="${PI5_FAN_MODE:-balanced}" \
+    V_PI5_4K_PAGES="${PI5_4K_PAGES:-0}" \
+    V_PI5_RTC_CHARGE="${PI5_RTC_CHARGE:-0}" \
+    V_PSU_MAX_CURRENT="${PSU_MAX_CURRENT:-}" \
+    V_USB_MAX_CURRENT="${USB_MAX_CURRENT:-0}" \
+    V_PCIE_COMPAT="${PCIE_COMPAT:-}" \
     V_PCIE3="${INSTALL_PCIE_GEN3:-0}" \
+    V_TEMP_LIMIT="${TEMP_LIMIT:-}" \
+    V_TEMP_SOFT="${TEMP_SOFT_LIMIT:-}" \
+    V_TURBO="${INITIAL_TURBO:-}" \
     V_WIFI="${WIFI_POWERSAVE_OFF:-0}" \
     V_DISBT="${DISABLE_BLUETOOTH:-0}" \
     V_QUIET_BOOT="${QUIET_BOOT:-0}" \
     V_DISABLE_LEDS="${DISABLE_LEDS:-0}" \
     V_NVME_TUNE="${NVME_TUNE:-0}" \
+    V_NVME_BOOT="${NVME_BOOT:-0}" \
+    V_PCIE_NO_ASPM="${PCIE_NO_ASPM:-0}" \
     V_HEADLESS_GPU="${HEADLESS_GPU_MEM:-0}" \
+    V_HEADLESS_POWER_SAVE="${HEADLESS_POWER_SAVE:-0}" \
+    V_DISABLE_WIFI="${DISABLE_WIFI:-0}" \
+    V_WIFI_COUNTRY="${WIFI_COUNTRY:-}" \
     V_USB_UAS="${USB_UAS_QUIRKS:-0}" \
     V_USB_UAS_EXTRA="${USB_UAS_EXTRA:-}" \
     V_USB_GADGET_MODE="$_usb_gadget_mode" \
@@ -226,6 +290,8 @@ pi_show_effective_config() {
     V_EEPROM="${EEPROM_UPDATE:-0}" \
     V_POWER_OFF_HALT="${POWER_OFF_HALT:-0}" \
     V_SECURE_SSH="${SECURE_SSH:-0}" \
+    V_SSH_KEY_ONLY="${SSH_KEY_ONLY:-0}" \
+    V_HARDENED_SYSCTL="${HARDENED_SYSCTL:-0}" \
     V_FIREWALL="${INSTALL_FIREWALL:-0}" \
     V_SUDO_POLICY="$_sudo_policy_mode" \
     V_HOSTNAME="${REQUESTED_HOSTNAME:-}" \
@@ -234,6 +300,7 @@ pi_show_effective_config() {
     V_KEEP_BLANK="${KEEP_SCREEN_BLANKING:-0}" \
     V_REMOVE_CUPS="${REMOVE_CUPS:-0}" \
     V_CLOUD_INIT_FINALIZE="${CLOUD_INIT_FINALIZE:-0}" \
+    V_EARLYOOM="${INSTALL_EARLYOOM:-0}" \
     V_PROXY="${PROXY_BACKEND:-}" \
     V_PROFILE="${PI_PROFILE:-}" \
     V_DRYRUN="${DRY_RUN:-0}" \
@@ -268,6 +335,7 @@ out = {
     },
     "integrations": {
         "tailscale": b("V_TAILSCALE"),
+        "tailscale_router_tune": b("V_TAILSCALE_ROUTER_TUNE"),
         "wireguard": b("V_WIREGUARD"),
         "allow_both_vpn": b("V_ALLOW_BOTH_VPN"),
         "docker": {
@@ -294,8 +362,17 @@ out = {
         "overclock_conservative": b("V_OC"),
         "underclock": b("V_UNDERCLOCK"),
         "pi5_fan_profile": b("V_PI5FAN"),
+        "pi5_fan_mode": s("V_PI5_FAN_MODE") or "balanced",
+        "pi5_4k_pages": b("V_PI5_4K_PAGES"),
+        "pi5_rtc_charge": b("V_PI5_RTC_CHARGE"),
+        "psu_max_current": s("V_PSU_MAX_CURRENT"),
+        "usb_max_current": b("V_USB_MAX_CURRENT"),
+        "pcie_compat": s("V_PCIE_COMPAT"),
         "pcie_gen3": b("V_PCIE3"),
         "watchdog": b("V_WATCHDOG"),
+        "temp_limit": s("V_TEMP_LIMIT"),
+        "temp_soft_limit": s("V_TEMP_SOFT"),
+        "initial_turbo": s("V_TURBO"),
         "wifi_powersave_off": b("V_WIFI"),
         "disable_bluetooth": b("V_DISBT"),
         "quiet_boot": b("V_QUIET_BOOT"),
@@ -306,6 +383,17 @@ out = {
         "usb_uas_extra": s("V_USB_UAS_EXTRA"),
         "usb_gadget": s("V_USB_GADGET_MODE"),
     },
+    "storage": {
+        "nvme_boot": b("V_NVME_BOOT"),
+        "pcie_no_aspm": b("V_PCIE_NO_ASPM"),
+    },
+    "display": {
+        "headless_power_save": b("V_HEADLESS_POWER_SAVE"),
+    },
+    "network": {
+        "disable_wifi": b("V_DISABLE_WIFI"),
+        "wifi_country": s("V_WIFI_COUNTRY"),
+    },
     "firmware": {
         "firmware_update": b("V_FW_UPDATE"),
         "eeprom_update": b("V_EEPROM"),
@@ -313,6 +401,8 @@ out = {
     },
     "security": {
         "secure_ssh": b("V_SECURE_SSH"),
+        "ssh_key_only": b("V_SSH_KEY_ONLY"),
+        "hardened_sysctl": b("V_HARDENED_SYSCTL"),
         "firewall": b("V_FIREWALL"),
         "sudo_policy": s("V_SUDO_POLICY"),
         "ssh_import_github": s("V_GH"),
@@ -325,6 +415,7 @@ out = {
         "keep_screen_blanking": b("V_KEEP_BLANK"),
         "remove_cups": b("V_REMOVE_CUPS"),
         "cloud_init_finalize": b("V_CLOUD_INIT_FINALIZE"),
+        "earlyoom": b("V_EARLYOOM"),
     },
     "refresh": {
         "default_min_days": s("V_REFRESH_DEFAULT"),
@@ -356,6 +447,7 @@ Runtime
 
 Integrations
   tailscale           ${INSTALL_TAILSCALE:-0}
+    router_tune       ${TAILSCALE_ROUTER_TUNE:-0}
   wireguard           ${INSTALL_WIREGUARD:-0}
   allow_both_vpn      ${ALLOW_BOTH_VPN:-0}
   docker              ${INSTALL_DOCKER:-0}
@@ -378,7 +470,12 @@ Integrations
 Hardware / clocks
   overclock           ${REQUEST_OC_CONSERVATIVE:-0}
   underclock          ${REQUEST_UNDERCLOCK:-0}
-  pi5_fan_profile     ${INSTALL_PI5_FAN_PROFILE:-0}
+  pi5_fan_profile     ${INSTALL_PI5_FAN_PROFILE:-0}  (mode=${PI5_FAN_MODE:-balanced})
+  pi5_4k_pages        ${PI5_4K_PAGES:-0}
+  pi5_rtc_charge      ${PI5_RTC_CHARGE:-0}
+  psu_max_current     ${PSU_MAX_CURRENT:-<unset>}
+  usb_max_current     ${USB_MAX_CURRENT:-0}
+  pcie_compat         ${PCIE_COMPAT:-<unset>}
   pcie_gen3           ${INSTALL_PCIE_GEN3:-0}
   watchdog            ${INSTALL_WATCHDOG:-0}
   temp_limit          ${TEMP_LIMIT:-<unset>}
@@ -394,6 +491,17 @@ Hardware / clocks
   usb_uas_extra       ${USB_UAS_EXTRA:-<unset>}
   usb_gadget          ${_usb_gadget_mode:-<unset>}
 
+Storage
+  nvme_boot           ${NVME_BOOT:-0}
+  pcie_no_aspm        ${PCIE_NO_ASPM:-0}
+
+Display
+  headless_power_save ${HEADLESS_POWER_SAVE:-0}
+
+Network
+  disable_wifi        ${DISABLE_WIFI:-0}
+  wifi_country        ${WIFI_COUNTRY:-<unset>}
+
 Firmware
   firmware-update     ${FIRMWARE_UPDATE:-0}
   eeprom-update       ${EEPROM_UPDATE:-0}
@@ -401,6 +509,8 @@ Firmware
 
 Security
   secure_ssh          ${SECURE_SSH:-0}
+  ssh_key_only        ${SSH_KEY_ONLY:-0}
+  hardened_sysctl     ${HARDENED_SYSCTL:-0}
   firewall            ${INSTALL_FIREWALL:-0}
   sudo_policy         ${_sudo_policy_mode:-<unset>}
   ssh_import_github   ${SSH_IMPORT_GITHUB:-<unset>}
@@ -413,6 +523,7 @@ System
   keep_screen_blanking ${KEEP_SCREEN_BLANKING:-0}
   remove_cups         ${REMOVE_CUPS:-0}
   cloud_init_finalize ${CLOUD_INIT_FINALIZE:-0}
+  earlyoom            ${INSTALL_EARLYOOM:-0}
 
 Refresh
   default_min_days    ${PI_REFRESH_DEFAULT_MIN_DAYS:-<task defaults>}

@@ -1,6 +1,6 @@
 # >>> pi-task
 # id: libliftoff
-# version: 1.2.0
+# version: 1.3.0
 # description: Disable KMS 'liftoff' to avoid compositor display glitches
 # category: display
 # default_enabled: 1
@@ -11,30 +11,14 @@
 pi_task_register libliftoff \
   description="Disable KMS 'liftoff' to avoid compositor display glitches" \
   category=display \
-  version=1.2.0 \
+  version=1.3.0 \
   default_enabled=1 \
   power_sensitive=1 \
   reboot_required=1
 
-run_libliftoff() {
-  if ! pi_supports_kms_overlays; then
-    log_info "Skipping libliftoff overlay tuning (model ${SYSTEM_MODEL:-unknown} lacks vc4-kms)"
-    pi_skip_reason "model unsupported"
-    return 2
-  fi
-  local cfg="$CONFIG_TXT_FILE"
-  if [[ ! -f "$cfg" ]]; then
-    log_info "config.txt not present; skipping libliftoff tuning"
-    pi_skip_reason "config.txt missing"
-    return 2
-  fi
-  if ! grep -qi 'liftoff' "$cfg" && ! grep -qi 'vc4-kms-v3d' "$cfg"; then
-    log_info "No vc4-kms liftoff settings detected"
-    return 0
-  fi
-  backup_file "$cfg"
-  local result
-  result=$(CONFIG_FILE="$cfg" run_python <<'PY'
+_libliftoff_rewrite_file() {
+  local target=$1
+  CONFIG_FILE="$target" run_python <<'PY'
 import os
 from pathlib import Path
 cfg_path = Path(os.environ['CONFIG_FILE'])
@@ -103,14 +87,65 @@ else:
     out = lines
 
 if changed:
-    cfg_path.write_text('\n'.join(out) + '\n')
+    payload = '\n'.join(out) + '\n'
+    tmp = cfg_path.with_suffix(cfg_path.suffix + '.pi-optimiser.tmp')
+    with open(tmp, 'w') as fh:
+        fh.write(payload)
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        st = cfg_path.stat()
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.chmod(tmp, st.st_mode & 0o7777)
+    except FileNotFoundError:
+        os.chmod(tmp, 0o644)
+    os.replace(tmp, cfg_path)
+    try:
+        dfd = os.open(str(cfg_path.parent), os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 print('changed' if changed else 'unchanged')
 PY
-  )
+}
+
+run_libliftoff() {
+  if ! pi_supports_kms_overlays; then
+    log_info "Skipping libliftoff overlay tuning (model ${SYSTEM_MODEL:-unknown} lacks vc4-kms)"
+    pi_skip_reason "model unsupported"
+    return 2
+  fi
+  local cfg="$CONFIG_TXT_FILE"
+  if [[ ! -f "$cfg" ]]; then
+    log_info "config.txt not present; skipping libliftoff tuning"
+    pi_skip_reason "config.txt missing"
+    return 2
+  fi
+  if ! grep -qi 'liftoff' "$cfg" && ! grep -qi 'vc4-kms-v3d' "$cfg"; then
+    log_info "No vc4-kms liftoff settings detected"
+    return 0
+  fi
+  backup_file "$cfg"
+  local result
+  result=$(_libliftoff_rewrite_file "$cfg") || return 1
   result=${result//$'\n'/}
   if [[ $result == "changed" ]]; then
-    log_info "Ensured libliftoff is disabled while keeping KMS overlays active"
+    log_info "Ensured libliftoff is disabled while keeping KMS overlays active. Reboot required for overlay changes to take effect."
   else
     log_info "libliftoff settings already optimal"
   fi
+}
+
+pi_preview_libliftoff() {
+  pi_supports_kms_overlays || return 0
+  local target
+  target=$(_pi_config_preview_target "${CONFIG_TXT_FILE:-/boot/firmware/config.txt}") || return 0
+  [[ -f "$target" ]] || return 0
+  if ! grep -qi 'liftoff' "$target" && ! grep -qi 'vc4-kms-v3d' "$target"; then
+    return 0
+  fi
+  _libliftoff_rewrite_file "$target" >/dev/null 2>&1 || true
 }

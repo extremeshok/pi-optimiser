@@ -58,22 +58,29 @@ Current-state snapshot. Runtime values are pulled from
   "system": {
     "model": "Raspberry Pi 5 Model B Rev 1.1",
     "pi_gen": "5",
-    "kernel": "6.18.22-v8-16k+",
+    "kernel": "6.18.60+rpt-rpi-2712",
     "arch": "aarch64",
+    "page_size_bytes": 16384,
+    "numa_nodes": 8,
     "ram_mb": 8058,
     "firmware": "d04171",
     "boot_device": "sdcard"
   },
   "runtime": {
     "throttled": "0x0",
-    "soc_temp": "49.4'C"
+    "soc_temp": "58.7'C",
+    "pmic": {
+      "power_watts": 2.4135,
+      "ext5v_volts": 5.1242,
+      "batt_volts": 0.006
+    }
   },
   "schema_version": 2,
   "task_summary": {
-    "total": 59,
+    "total": 68,
     "completed": 7,
     "failed": 0,
-    "pending": 52
+    "pending": 61
   },
   "reboot_required": false,
   "reboot_reason": null
@@ -144,6 +151,7 @@ want to inspect the live state before deciding to re-apply.
   },
   "integrations": {
     "tailscale": false,
+    "tailscale_router_tune": false,
     "wireguard": false,
     "allow_both_vpn": false,
     "docker": {"enabled": true, "buildx_multiarch": false, "cgroup_v2": false},
@@ -166,7 +174,16 @@ want to inspect the live state before deciding to re-apply.
     "overclock_conservative": false,
     "underclock": false,
     "pi5_fan_profile": false,
+    "pi5_fan_mode": "balanced",
     "pcie_gen3": false,
+    "pcie_compat": null,
+    "pi5_4k_pages": false,
+    "pi5_rtc_charge": false,
+    "psu_max_current": null,
+    "usb_max_current": false,
+    "temp_limit": null,
+    "temp_soft_limit": null,
+    "initial_turbo": null,
     "watchdog": false,
     "wifi_powersave_off": false,
     "disable_bluetooth": false,
@@ -178,9 +195,22 @@ want to inspect the live state before deciding to re-apply.
     "usb_uas_extra": null,
     "usb_gadget": null
   },
+  "storage": {
+    "nvme_boot": false,
+    "pcie_no_aspm": false
+  },
+  "display": {
+    "headless_power_save": false
+  },
+  "network": {
+    "disable_wifi": false,
+    "wifi_country": null
+  },
   "firmware": {"firmware_update": false, "eeprom_update": false, "power_off_halt": false},
   "security": {
     "secure_ssh": true,
+    "ssh_key_only": false,
+    "hardened_sysctl": false,
     "firewall": false,
     "sudo_policy": null,
     "ssh_import_github": null,
@@ -190,6 +220,7 @@ want to inspect the live state before deciding to re-apply.
     "hostname": null,
     "timezone": null,
     "locale": null,
+    "earlyoom": false,
     "keep_screen_blanking": true,
     "remove_cups": false,
     "cloud_init_finalize": false
@@ -212,13 +243,16 @@ want to inspect the live state before deciding to re-apply.
 
 `metrics`, `watch`, `diff_preview`, `freeze_tasks` were added in
 9.1.0. `refresh` and the expanded hardware/security/system keys were
-added in 9.7.1. `freeze_tasks` is an array of task ids (or `null`)
+added in 9.7.1. `storage`, `display`, `network`, the Pi 5/PCIe/OOM/
+hardening config keys, and the Pi 5 PMIC report/Prometheus fields were
+added in 9.8.0. `freeze_tasks` is an array of task ids (or `null`)
 matching the names in `--list-tasks`.
 
 The pi-optimiser-owned YAML fields under `integrations.*`,
-`hardware.*`, `firmware.*`, `security.*`, `system.*`, `refresh.*`,
-and the top-level `metrics` / `freeze_tasks` keys all round-trip
-through `pi_config_save` and `pi_config_load`.
+`hardware.*`, `storage.*`, `display.*`, `network.*`, `firmware.*`,
+`security.*`, `system.*`, `refresh.*`, and the top-level `metrics` /
+`freeze_tasks` keys all round-trip through `pi_config_save` and
+`pi_config_load`.
 
 ## `/etc/pi-optimiser/state.json`
 
@@ -268,9 +302,11 @@ every non-dry-run pass. Target path, in priority order:
 
 1. `$PI_METRICS_PATH` — explicit override (`--metrics-path` or
    `metrics.path:` in YAML).
-2. `/var/lib/node_exporter/textfile_collector/pi-optimiser.prom`
-   if the directory exists (`prometheus-node-exporter` default).
-3. `/etc/pi-optimiser/metrics/pi-optimiser.prom` — fallback.
+2. `/var/lib/prometheus/node-exporter/pi-optimiser.prom`
+   if the directory exists (Debian `prometheus-node-exporter` default).
+3. `/var/lib/node_exporter/textfile_collector/pi-optimiser.prom`
+   if the directory exists (upstream `node_exporter` default).
+4. `/etc/pi-optimiser/metrics/pi-optimiser.prom` — fallback.
 
 Format follows the Prometheus
 [textfile exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/).
@@ -297,8 +333,19 @@ pi_optimiser_last_run_timestamp_seconds 1776611893
 pi_optimiser_reboot_required 0
 # HELP pi_optimiser_version_info Installed pi-optimiser version.
 # TYPE pi_optimiser_version_info gauge
-pi_optimiser_version_info{version="9.2.1"} 1
+pi_optimiser_version_info{version="9.8.0"} 1
+# HELP pi_optimiser_pmic_power_watts Estimated Pi 5 PMIC total rail power in watts.
+# TYPE pi_optimiser_pmic_power_watts gauge
+pi_optimiser_pmic_power_watts 2.4331
+# HELP pi_optimiser_pmic_ext5v_volts Pi 5 PMIC external 5V input rail voltage.
+# TYPE pi_optimiser_pmic_ext5v_volts gauge
+pi_optimiser_pmic_ext5v_volts 5.1121
+# HELP pi_optimiser_pmic_batt_volts Pi 5 PMIC RTC battery rail voltage.
+# TYPE pi_optimiser_pmic_batt_volts gauge
+pi_optimiser_pmic_batt_volts 0.0051
 ```
+
+(The `pi_optimiser_pmic_*` gauges are emitted on Pi 5 family hardware when `vcgencmd pmic_read_adc` is available.)
 
 Disable with `--no-metrics` or `metrics.enabled: false`.
 

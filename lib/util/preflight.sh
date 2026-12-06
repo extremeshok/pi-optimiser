@@ -83,6 +83,7 @@ preflight_checks() {
   # Pi that recently browned out doesn't get pushed further.
   POWER_HISTORY_CLEAN=1
   NETWORK_AVAILABLE=1
+  # shellcheck disable=SC2034  # advisory global for preflight/diagnostics paths
   APT_LOCK_BUSY=0
 
   log_info "Running preflight checks"
@@ -153,6 +154,7 @@ preflight_checks() {
   # hangs for minutes then dies. Surface as a warning now so tasks that
   # would install packages can short-circuit cleanly.
   if apt_lock_in_use; then
+    # shellcheck disable=SC2034  # advisory global for preflight/diagnostics paths
     APT_LOCK_BUSY=1
     PRECHECK_WARNINGS+=("apt/dpkg lock held by another process (likely unattended-upgrades); package tasks may skip")
   fi

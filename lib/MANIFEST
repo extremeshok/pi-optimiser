@@ -22,6 +22,7 @@ apt_conf
 unattended
 cli_tools
 chrony
+earlyoom
 
 # --- Storage & filesystems -------------------------------------------
 # zram uses ensure_packages (systemd-zram-generator) so it must run
@@ -35,6 +36,7 @@ disable_swap
 zram
 fstrim
 nvme_tune
+nvme_boot
 usb_uas_quirks
 
 # --- System identity --------------------------------------------------
@@ -50,10 +52,12 @@ disable_services
 quiet_boot
 disable_leds
 headless_gpu_mem
+headless_power
 
 # --- Networking -------------------------------------------------------
 proxy
 dns_cache
+wifi_country
 wifi_bt_power
 usb_gadget
 node_exporter
@@ -69,6 +73,10 @@ oc_conservative
 underclock
 pi5_fan
 pcie_gen3
+pcie_compat
+pi5_4k_pages
+pi5_rtc_battery
+pi5_power_override
 eeprom_config
 watchdog
 
@@ -77,6 +85,7 @@ ssh_import
 secure_ssh
 sudo_policy
 ufw_firewall
+sysctl_hardening
 # omniban runs after fail2ban (secure_ssh) + UFW so it can auto-detect
 # the ban backends pi-optimiser just installed.
 omniban

@@ -66,6 +66,12 @@ run_underclock() {
   local rc=0
   apply_config_entries "underclock" "$section" "${entries[@]}" || rc=$?
 
+  # Disable pi-optimiser-cpu-governor.service so the performance governor
+  # unit does not overwrite powersave back to performance on reboot.
+  if unit_exists pi-optimiser-cpu-governor.service; then
+    unit_disable_now pi-optimiser-cpu-governor.service
+  fi
+
   # Switch scaling governor to powersave to pair with the lower clocks.
   local g
   for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
@@ -76,7 +82,7 @@ run_underclock() {
   case $rc in
     0)
       write_json_field "$CONFIG_OPTIMISER_STATE" "underclock.profile" "$profile"
-      log_info "Underclock profile applied: $profile"
+      log_info "Underclock profile applied: $profile. Reboot required for clock limit changes to take effect."
       ;;
     1) log_info "Underclock profile already present" ;;
     *) log_warn "One or more underclock entries failed to apply" ;;

@@ -34,9 +34,14 @@ run_eeprom_refresh() {
     return 2
   fi
   if [[ ${NETWORK_AVAILABLE:-1} -eq 0 ]]; then
-    log_warn "Network unavailable; skipping rpi-eeprom-update"
-    pi_skip_reason "network unavailable"
-    return 2
+    local local_fw=""
+    local_fw=$(find /lib/firmware/raspberrypi/bootloader* -type f -name 'pieeprom-*.bin' -print -quit 2>/dev/null || true)
+    if [[ -z "$local_fw" ]]; then
+      log_warn "Network unavailable and no local bootloader firmware images found under /lib/firmware/raspberrypi/bootloader*; skipping rpi-eeprom-update"
+      pi_skip_reason "network unavailable"
+      return 2
+    fi
+    log_info "Network unavailable, but local bootloader firmware images are present; running rpi-eeprom-update offline"
   fi
 
   local out rc=0

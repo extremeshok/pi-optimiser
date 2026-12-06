@@ -5,6 +5,6 @@
     delaycompress
     missingok
     notifempty
-    create 0600 root root
+    create 0640 root adm
     su root root
 }

@@ -78,6 +78,10 @@ run_oc_conservative() {
   local section=${plan[0]} profile=${plan[1]}
   local -a entries=("${plan[@]:2}")
 
+  if is_pi500; then
+    log_warn "Passively-cooled ${SYSTEM_MODEL:-Raspberry Pi 500} detected: runs warmer under sustained load than a Pi 5 with Active Cooler; monitor temperatures closely after overclocking"
+  fi
+
   backup_file "$CONFIG_TXT_FILE"
   # apply_config_entries records each entry under overclock.<safe_key>
   # (prefix "overclock"), matching the prior per-entry state shape.
@@ -86,7 +90,7 @@ run_oc_conservative() {
   case $rc in
     0)
       write_json_field "$CONFIG_OPTIMISER_STATE" "overclock.profile" "$profile"
-      log_info "Conservative overclock profile applied: $profile"
+      log_info "Conservative overclock profile applied: $profile. Reboot required for clock changes to take effect."
       ;;
     1) log_info "Overclock profile already present" ;;
     *) log_warn "One or more overclock entries failed to apply" ;;

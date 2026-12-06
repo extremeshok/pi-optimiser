@@ -1,8 +1,14 @@
 # ======================================================================
 # lib/util/validate.sh — small validators and sanity checks
 #
-# Functions: require_root, validate_hostname,
-#            validate_https_url, arch_sanity_banner
+# Functions: require_root, validate_hostname, validate_https_url,
+#            validate_proxy_backend_url, validate_github_handle,
+#            validate_task_id, validate_github_repo, validate_git_ref,
+#            validate_commit_sha, validate_metrics_path,
+#            validate_usb_uas_list, validate_locale,
+#            validate_timezone_name, validate_int_range,
+#            validate_wifi_country, validate_psu_max_current,
+#            validate_pcie_compat, validate_fan_mode, arch_sanity_banner
 # Globals (read): SYSTEM_ARCH, SYSTEM_PI_GEN
 #
 # Timezone values are validated by validate_timezone_name (strict regex)
@@ -40,28 +46,94 @@ validate_https_url() {
   # semicolons, pipes, angle brackets, parentheses, and braces. These
   # aren't legal in an RFC 3986 URI and several are shell/CR/LF bait.
   [[ $url == *[[:space:][:cntrl:]\`\\\'\"\;\|\<\>\(\)\{\}]* ]] && return 1
-  # Reject `user@host` / `user:pass@host` in the authority. Scan the
-  # substring between `https://` and the next `/` (or end-of-string).
+  # Require a non-empty authority with a valid host (and optional port),
+  # rejecting `https://`, `https:///etc/passwd`, `https://:443`, and
+  # embedded `user[:pass]@host` credentials.
   local rest=${url#https://}
   local authority=${rest%%/*}
+  authority=${authority%%\?*}
+  authority=${authority%%\#*}
+  [[ -n "$authority" ]] || return 1
   [[ $authority == *@* ]] && return 1
+  local host port=""
+  if [[ "$authority" == \[* ]]; then
+    [[ "$authority" =~ ^\[([0-9A-Fa-f:.]{2,45})\](:([0-9]{1,5}))?$ ]] || return 1
+    host=${BASH_REMATCH[1]}
+    port=${BASH_REMATCH[3]:-}
+    [[ "$host" == *:* && "$host" != *:::* && "$host" != :[^:]* && "$host" != *[^:]: ]] || return 1
+    [[ "$host" =~ [0-9A-Fa-f] || "$host" == "::" ]] || return 1
+  else
+    if [[ "$authority" == *:* ]]; then
+      host=${authority%%:*}
+      port=${authority#*:}
+      [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+    else
+      host=$authority
+    fi
+    [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || return 1
+    [[ "$host" != *".."* ]] || return 1
+  fi
+  if [[ -n "$port" ]]; then
+    (( 10#$port >= 1 && 10#$port <= 65535 )) || return 1
+  fi
   return 0
 }
 
 # Validate a proxy-backend URL (used by task_configure_proxy) is a
 # well-formed http(s) URL with no characters that could break out of
 # the `proxy_pass $PROXY_BACKEND;` nginx directive. Rejects semicolons,
-# braces, whitespace, newlines, and backticks to prevent directive
-# injection even when the YAML loader has quoted the value correctly.
+# braces, whitespace, newlines, backticks, and authority userinfo (`@`)
+# to prevent directive injection and plaintext credential leakage.
 validate_proxy_backend_url() {
   local url=$1
   [[ -n "$url" ]] || return 1
-  # Allow only http:// or https:// followed by a character set safe for
-  # nginx's proxy_pass directive (hostname, port, path, query, user@).
-  if [[ $url =~ ^https?://[A-Za-z0-9._:/@%\?\&=\-]+$ ]]; then
-    return 0
+  (( ${#url} <= 2048 )) || return 1
+  [[ "$url" != *[[:space:][:cntrl:]\`\\\'\"\;\|\<\>\(\)\{\}]* ]] || return 1
+  local rest
+  if [[ "$url" == https://* ]]; then
+    rest=${url#https://}
+  elif [[ "$url" == http://* ]]; then
+    rest=${url#http://}
+  else
+    return 1
   fi
-  return 1
+  local authority path_part=""
+  if [[ "$rest" == */* ]]; then
+    authority=${rest%%/*}
+    path_part="/${rest#*/}"
+  elif [[ "$rest" == *\?* ]]; then
+    authority=${rest%%\?*}
+    path_part="?${rest#*\?}"
+  else
+    authority=$rest
+  fi
+  [[ -n "$authority" ]] || return 1
+  [[ "$authority" != *@* ]] || return 1
+  local host port=""
+  if [[ "$authority" == \[* ]]; then
+    [[ "$authority" =~ ^\[([0-9A-Fa-f:.]{2,45})\](:([0-9]{1,5}))?$ ]] || return 1
+    host=${BASH_REMATCH[1]}
+    port=${BASH_REMATCH[3]:-}
+    [[ "$host" == *:* && "$host" != *:::* && "$host" != :[^:]* && "$host" != *[^:]: ]] || return 1
+    [[ "$host" =~ [0-9A-Fa-f] || "$host" == "::" ]] || return 1
+  else
+    if [[ "$authority" == *:* ]]; then
+      host=${authority%%:*}
+      port=${authority#*:}
+      [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+    else
+      host=$authority
+    fi
+    [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || return 1
+    [[ "$host" != *".."* ]] || return 1
+  fi
+  if [[ -n "$port" ]]; then
+    (( 10#$port >= 1 && 10#$port <= 65535 )) || return 1
+  fi
+  if [[ -n "$path_part" ]]; then
+    [[ "$path_part" =~ ^[/?][A-Za-z0-9._:/@%?\&=-]*$ ]] || return 1
+  fi
+  return 0
 }
 
 # GitHub login handle validator: 1..39 characters, alphanumerics and
@@ -103,7 +175,14 @@ validate_metrics_path() {
   [[ "$path" == /* ]] || return 1
   [[ "$path" == *.prom ]] || return 1
   [[ "$path" != *[[:cntrl:][:space:]\`\\\'\"\;\|\<\>\(\)\{\}]* ]] || return 1
-  [[ "$path" != *"/../"* && "$path" != */.. && "$path" != *"/./"* ]] || return 1
+  [[ "$path" != *"/../"* && "$path" != */.. && "$path" != *"/./"* && "$path" != *"//"* ]] || return 1
+  local parent=${path%/*}
+  [[ -n "$parent" ]] || return 1
+  case "$path" in
+    /etc/*|/boot/*|/usr/*|/bin/*|/sbin/*|/lib/*|/lib64/*|/proc/*|/sys/*|/dev/*)
+      return 1
+      ;;
+  esac
   return 0
 }
 
@@ -128,6 +207,49 @@ validate_locale() {
 validate_timezone_name() {
   [[ $1 =~ ^[A-Za-z][A-Za-z0-9_+-]{0,63}(/[A-Za-z][A-Za-z0-9_+-]{0,63}){0,3}$ ]] \
     || [[ $1 == "UTC" ]]
+}
+
+# Strict base-10 non-negative integer range validator (inclusive).
+# Rejects leading zeros (e.g. 080, 04500) so octal-ambiguous literals
+# cannot trigger bash arithmetic errors or firmware strtol(base=0) bugs.
+validate_int_range() {
+  local val=${1:-} min=${2:-} max=${3:-}
+  [[ $val =~ ^(0|[1-9][0-9]{0,9})$ ]] || return 1
+  [[ $min =~ ^(0|[1-9][0-9]{0,9})$ && $max =~ ^(0|[1-9][0-9]{0,9})$ ]] || return 1
+  (( 10#$val >= 10#$min && 10#$val <= 10#$max ))
+}
+
+# ISO 3166-1 alpha-2 uppercase Wi-Fi regulatory country code (e.g. GB, US).
+validate_wifi_country() {
+  [[ ${1:-} =~ ^[A-Z]{2}$ ]]
+}
+
+# Pi 5 EEPROM PSU_MAX_CURRENT override in milliamps (3000..5000 mA).
+validate_psu_max_current() {
+  validate_int_range "${1:-}" 3000 5000
+}
+
+# Pi 5 PCIe compatibility overlay selector: non-empty comma-separated
+# list of unique tokens from {no-mip, 32bit-dma}.
+validate_pcie_compat() {
+  local raw=${1:-}
+  [[ -n "$raw" ]] || return 1
+  [[ "$raw" != *$'\n'* && "$raw" != *$'\r'* ]] || return 1
+  [[ "$raw" =~ ^[A-Za-z0-9,-]+$ ]] || return 1
+  [[ "$raw" =~ ^(no-mip|32bit-dma)(,(no-mip|32bit-dma))?$ ]] || return 1
+  if [[ "$raw" == *,* ]]; then
+    local first=${raw%%,*} second=${raw#*,}
+    [[ "$first" != "$second" ]] || return 1
+  fi
+  return 0
+}
+
+# Pi 5 PWM fan curve preset.
+validate_fan_mode() {
+  case "${1:-}" in
+    quiet|balanced|aggressive) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # Log a banner at startup if the kernel/arch is non-standard for a Pi.

@@ -1,5 +1,73 @@
 # Changelog
 
+## 9.8.0 — 2026-12-06
+
+Major feature, Raspberry Pi OS Trixie compatibility, Pi 5 / CM5 / Pi 500(+) hardware, and security hardening release.
+
+### Added
+- **9 new opt-in tasks (68 tasks total):**
+  - `earlyoom` (`--install-earlyoom`) — installs and configures `earlyoom` to prevent OOM freezes while protecting `sshd`, `sshd-session`, `systemd`, and `tailscaled`.
+  - `nvme_boot` (`--nvme-boot`) — stages Pi 5 / CM5 / Pi 500+ EEPROM `BOOT_ORDER=0xf416` and `PCIE_PROBE=1` plus `[pi5]` `dtparam=pciex1`.
+  - `headless_power` (`--headless-power-save`, `--disable-wifi`) — disables unused headless hardware (`camera_auto_detect=0`, `display_auto_detect=0`, `dtparam=audio=off`) with optional lockout-guarded `dtoverlay=disable-wifi`.
+  - `wifi_country` (`--wifi-country <CC>`) — sets the Wi-Fi regulatory domain ISO 3166-1 alpha-2 code via `raspi-config`, persistent `modprobe.d`, `iw reg set`, and `rfkill unblock wifi`.
+  - `pi5_4k_pages` (`--pi5-4k-pages`) — switches Pi 5 family boards to 4KB kernel pages (`kernel=kernel8.img`, guarded on file presence) for jemalloc, container, and 4KB-only PCIe driver compatibility.
+  - `pi5_rtc_battery` (`--pi5-rtc-charge`) — enables 3.0V RTC battery trickle charging (`dtparam=rtc_bbat_vchg=3000000`) for rechargeable ML2020 coin cells only.
+  - `pi5_power_override` (`--psu-max-current <3000..5000>`, `--usb-max-current`) — power-sensitive Pi 5 override staging EEPROM `PSU_MAX_CURRENT` or `[pi5]` `usb_max_current_enable=1` for non-PD 5V supplies and PoE+ HATs.
+  - `pcie_compat` (`--pcie-compat <no-mip|32bit-dma>`) — applies Pi 5 / CM5 / Pi 500+ PCIe compatibility overlays (`pciex1-compat-pi5,no-mip`, `pcie-32bit-dma-pi5`).
+  - `sysctl_hardening` (`--hardened-sysctl`) — installs `/etc/sysctl.d/99-pi-optimiser-hardening.conf` with 23 kernel memory, filesystem (`fs.protected_*`, `yama.ptrace_scope`), and network hardening parameters using loose `rp_filter=2` for VPN compatibility.
+- **4 new sub-flags on existing tasks:**
+  - `--ssh-key-only` (`secure_ssh`) — lockout-safe key-only SSH hardening requiring a verified public key in `~/.ssh/authorized_keys` (implies `--secure-ssh`).
+  - `--tailscale-router-tune` (`tailscale`) — enables IP forwarding and persistent `ethtool` UDP GRO forwarding offload via NetworkManager dispatcher and systemd oneshot for subnet routers and exit nodes (implies `--install-tailscale`).
+  - `--pi5-fan-mode <quiet|balanced|aggressive>` (`pi5_fan`) — selects a Pi 5 / CM5 PWM active cooler fan curve preset (implies `--pi5-fan-profile`).
+  - `--pcie-no-aspm` (`nvme_tune`) — disables PCIe L0s and ASPM (`dtparam=pciex1_no_l0s=on`, `pcie_aspm=off`) for finicky multi-NVMe HATs (implies `--nvme-tune`).
+- **Pi 5 PMIC power telemetry and system introspection:** `--report` (text and JSON) now surfaces kernel page size, NUMA node count, and read-only Pi 5 PMIC telemetry (`vcgencmd pmic_read_adc`: total rail watts, `EXT5V`, `BATT`); Prometheus textfile metrics emit `pi_optimiser_pmic_power_watts`, `pi_optimiser_pmic_ext5v_volts`, and `pi_optimiser_pmic_batt_volts`.
+- **Granular Pi 5 / CM5 / Pi 500 / Pi 500+ model detection:** added `is_cm5`, `is_cm4`, `is_pi500`, and `is_pi500_plus` helpers in `lib/util/model.sh` (keeping `is_pi5` across the BCM2712 family) and expanded `--self-test` hardware/OS preconditions.
+- **Shared EEPROM staging helper:** added `pi_eeprom_read_effective` and `pi_eeprom_stage_kv` in `lib/util/hardware.sh` so multiple EEPROM tasks in the same run compose cleanly with a single backup instead of overwriting `/boot/firmware/pieeprom.upd`.
+- **Documentation & UX parity:** reconciled all 110 CLI flags and 68 tasks across `README.md`, `share/man/pi-optimiser.8.md`, bash/zsh completions, YAML config schema, `--show-config`, and the TUI Values menu.
+
+### Security
+- **Supply-chain & package verification:**
+  - `omniban` now downloads SHA-256-verified GitHub Release binaries (`arm64`/`amd64`, 19 backends, `checksums.txt`, optional `OMNIBAN_VERSION` pin, clean skip on 32-bit hosts) instead of running an unverified remote `master` script, and verifies root ownership before running `update`.
+  - `docker` `--docker-buildx-multiarch` activates Debian-signed `qemu-user-binfmt` / `binfmt-support` handlers directly and removes the unpinned `--privileged tonistiigi/binfmt:latest` container run; Docker and Tailscale GPG keys are validated before atomic install.
+  - `install.sh` and `update.sh` enforce strict 64-hex SHA-256 checks, install SHA-256-verified release bundles without executing unverified tarballs, verify minisign signatures across the complete bundle/tarball before extraction (`--require-signature`), pass `--no-same-owner --no-same-permissions`, and prepend `-q` to curl options. `kiosk_monitor` adds optional fail-closed `KIOSK_MONITOR_SHA256` and root-owned binary verification.
+- **Root file-operation & symlink hardening:**
+  - Hardened `backup.sh`, `python.sh` (`_pi_atomic_write`), `log.sh`, `undo.sh`, `metrics.sh`, `screen_blanking.sh`, `ssh_import.sh`, `sudo_policy.sh`, and `var_log_tmpfs.sh` against symlink/TOCTOU/FIFO attacks using `O_DIRECTORY|O_NOFOLLOW` traversal, privilege dropping for non-root-owned directories, `O_CREAT|O_EXCL|O_NOFOLLOW` temp files, `fchmod`/`fchown`, and isolated `0600` backups under `/etc/pi-optimiser/backups/files/`.
+  - Hardened `snapshot.sh` `--restore` to fail closed, enforce `PI_SNAPSHOT_PATHS` scope, reject hardlinks/devices/FIFOs/SUID-SGID bits/escaping symlinks, and create snapshots with `0700`/`umask 077`.
+  - Moved the concurrency lockfile from `/var/lock/pi-optimiser.lock` to root-owned `0700` `/run/pi-optimiser/lock` (fallback `/etc/pi-optimiser/.lock`), upgraded `pi-optimiser-update.service` to `ProtectSystem=strict` with `RuntimeDirectory=pi-optimiser` and scoped `ReadWritePaths`, and hardened `pi-optimiser-tailscale-gro.service` and NetworkManager dispatcher hooks.
+- **SSH, environment, and input-validation hardening:**
+  - `secure_ssh` omits `PasswordAuthentication yes` by default (preserving existing key-only SSH policies), adds `PermitEmptyPasswords no`, and enforces OpenSSH `StrictModes` ownership/permissions plus SSH2 wire-format validation under `--ssh-key-only`.
+  - `pi-optimiser.sh` sanitizes `IFS`, `CURL_*`/`SSL_CERT_*`/`PYTHON*`, and root `PATH`, and validates `PI_OPTIMISER_PREFIX`/`PI_OPTIMISER_BIN`.
+  - Tightened `validate.sh`, `config_yaml.sh` (`0600` atomic writes, YAML escaping, load-time validation), `hardware.sh` (`pi_eeprom_stage_kv` regex validation, `0700`/`0600`), and `log_sanitize` (full ANSI CSI/OSC and C0/C1 control-sequence stripping) against newline, authority, and path-injection payloads.
+  - Upgraded `headless_power` `--disable-wifi` safety checks to inspect active wireless default routes, active `$SSH_CONNECTION` local IP, and wireless-only uplinks before writing `dtoverlay=disable-wifi`.
+
+### Fixed
+- **YAML loader command injection (RCE):** fixed `lib/util/config_yaml.sh` parse-error handling to emit errors cleanly on stderr and exit non-zero instead of interpolating untrusted text into single-quoted bash executed by `eval`. Explicit `--config <path>` failures now abort non-zero instead of being silently ignored; added strict validation for `zram.algo`, thermal bounds (`40..85`, `0..60`, rejecting leading-zero octal literals), and new options.
+- **Auto-update systemd unit:** added explicit `ReadWritePaths` and `RuntimeDirectory=pi-optimiser` alongside `ProtectSystem=strict` in `pi-optimiser-update.service` so scheduled updates no longer fail with `EROFS`, and fixed `--check-update --output json` to return exit code `10` when an update is available.
+- **CLI-flag vs TUI dispatch ordering & `--diff` preview:** loaded task modules and manifest before building `PI_CLI_ACTION_FLAGS` in `pi-optimiser.sh` so passing opt-in task flags on an interactive TTY runs the requested tasks instead of launching the TUI; fixed `--diff` subshell preview-dir propagation so proposed diffs print cleanly with no `/tmp/pi-optimiser-diff.*` leftovers.
+- **Raspberry Pi OS Trixie (Debian 13) compatibility:**
+  - `disable_swap` and `zram` now support Trixie's `rpi-swap` (writing `FixedSizeMiB` to `/etc/rpi/swap.conf.d/` and compression algorithm to `/etc/systemd/zram-generator.conf.d/`) alongside Bookworm's `dphys-swapfile` and `systemd-zram-generator` (also fixing the dead 75% ZRAM clamp and invalid `M` suffix); `sysctl` sets ZRAM-aware `vm.swappiness=60` and `vm.page-cluster=0` when ZRAM is active.
+  - `tmpfs_tmp` preserves Debian 13's RAM-scaled `tmp.mount` instead of capping `/tmp` at 200 MB.
+  - `docker` installs Debian-signed `qemu-user` + `qemu-user-binfmt` on Debian 13+, enables `cgroup_enable=memory cgroup_memory=1` under `--docker-cgroupv2`, configures non-destructive JSON log rotation (`10m` x 3) in `/etc/docker/daemon.json`, and installs packages via `ensure_packages`.
+  - `remove_bloat` purges Debian 13 `libcups2t64` / `libcupsimage2t64`, stops treating `KEEP_SCREEN_BLANKING=1` alone as headless for CUPS removal (triggering on non-desktop profiles, `--headless-gpu-mem`, `--headless-power-save`, or `--remove-cups`), and registers `flags="--remove-cups"`.
+  - `usb_gadget` checks Debian >= 13; `snapshot` captures `/etc/rpi/swap.conf*`, `/etc/xdg/labwc`, and `/etc/NetworkManager/conf.d`.
+  - `earlyoom` omits literal single quotes around `--avoid` and includes `sshd-session` (Debian 13 OpenSSH 9.8+).
+- **Wayland `labwc` screen blanking:** `screen_blanking` now disables `swayidle` in desktop user `~/.config/labwc/autostart` (preserving file ownership) and `/etc/xdg/labwc/autostart`, keeping the LightDM X11 drop-in only as fallback, and adds `reboot_required=1` and `--diff` preview.
+- **NetworkManager Wi-Fi powersave:** `wifi_bt_power` configures `/etc/NetworkManager/conf.d/99-pi-optimiser-wifi-powersave.conf` (`wifi.powersave = 2`) with `iw` systemd unit fallback so reconnects and roaming no longer reset power saving.
+- **`/var/log` tmpfs ordering and dynamic subdir capture:** `var_log_tmpfs` dynamically captures existing `/var/log/*` subdirectory ownership and modes, mounts tmpfs before running `systemd-tmpfiles --create`, recreates `/var/log/pi-optimiser.log` (`0640 root:adm`, aligned with logrotate), and records the tmpfiles drop-in for `--undo`.
+- **OpenSSH drop-in precedence and `python3-systemd`:** `secure_ssh` now installs `01-pi-optimiser-hardening.conf` (taking first-match precedence over `50-cloud-init.conf` and migrating away from legacy `99-`), installs `python3-systemd` alongside `fail2ban`, and removes deprecated `ChallengeResponseAuthentication`.
+- **Tailscale unit name and key handling:** `tailscale` enables `tailscaled.service` (previously `tailscale`) and installs binary `.noarmor.gpg` keys directly without requiring `gnupg`.
+- **Unattended security upgrades:** `unattended` refreshes package indexes (`ExecStartPre=-/usr/bin/apt-get update -qq`) before running and detects 32-bit Raspbian origins.
+- **Pi 5 / CM5 / Pi 500(+) hardware fixes:**
+  - `hailo` matches PCIe device IDs (`1e60:45c4`, `1e60:2864`) before text regex and warns on loaded `hailo_pci` module conflicts.
+  - `power_off_halt` skips Compute Module 5 (avoiding the CM5 IO Board PWM fan floating at 100% while halted) and stages `WAKE_ON_GPIO=0` alongside `POWER_OFF_ON_HALT=1`.
+  - `disable_leds` applies Pi 5 red PWR LED polarity (`pwr_led_trigger=default-on`, `pwr_led_activelow=off`) under `[pi5]`.
+  - EEPROM tasks (`eeprom_config`, `power_off_halt`, `nvme_boot`, `pi5_power_override`) no longer overwrite each other's staged changes in the same run; `eeprom_config` checks Pi 5 NUMA readiness before setting `SDRAM_BANKLOW=1`.
+  - `pcie_gen3` skips base Pi 500 and writes both `dtparam=pciex1` and `dtparam=pciex1_gen=3`; `pi5_fan` skips fanless Pi 500/500+; `oc_conservative` logs a passive-cooling warning on Pi 500/500+.
+  - `underclock` disables `pi-optimiser-cpu-governor.service` so `cpu_governor` does not conflict with low-power clocks.
+- **Filesystem, rollback, metrics, and validator fixes:** `fstab` applies `commit=60` even when `noatime` is already present and gates ext3/ext4 options on filesystem type; `config_txt` deduplicates keys across repeated blocks of the same target section; `boot_config` skips HDMI hotplug/audio on headless setups; `disable_services` stops `avahi-daemon.socket` and `ModemManager.service`; `ssh_import` deduplicates by `(type, blob)`; `sudo_policy` validates staged cloud-init sudoers with `visudo -cf`; `eeprom_refresh` runs offline when local `pieeprom-*.bin` images exist; `validate_proxy_backend_url` accepts bracketed IPv6 literals; `undo` stops/disables created systemd units before deleting unit files; `watch` honours `--dry-run`; `metrics` auto-detects Debian `/var/lib/prometheus/node-exporter` and skips writes under `--diff`.
+- **TUI and `install.sh` fixes:** replaced unsupported `whiptail --programbox` in TUI self-update, moved `pi_config_save` after Apply confirmation, and updated `install.sh` to install the SHA-256-verified release bundle directly on verified tags instead of running an unverified tarball.
+- **ShellCheck 0.12 cleanliness:** fixed `SC2337`, `SC2034`, `SC2178`/`SC2128`, unguarded `systemctl` calls, and `pipefail`/SIGPIPE hazards across all scripts and the built single-file bundle.
+
 ## 9.7.1 — 2026-07-06
 
 Maintenance release for the 9.7 task-refresh framework and new Pi OS

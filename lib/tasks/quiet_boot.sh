@@ -56,6 +56,7 @@ run_quiet_boot() {
   [[ $rc -eq 0 ]] && { log_info "Added 'loglevel=3' to cmdline.txt"; applied=1; }
 
   if [[ $applied -eq 1 ]]; then
+    log_info "Quiet boot configured in config.txt and cmdline.txt. Reboot required for boot settings to take effect."
     write_json_field "$CONFIG_OPTIMISER_STATE" "display.quiet_boot" "true"
   else
     log_info "Quiet boot already configured"

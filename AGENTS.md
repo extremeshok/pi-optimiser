@@ -16,7 +16,7 @@ pi-optimiser.sh            entry script (argv, feature dispatch, task loop)
 install.sh                 one-liner bootstrap (curl | sudo bash)
 lib/MANIFEST               task execution order (one id per line)
 lib/util/*.sh              shared helpers (15 modules)
-lib/tasks/*.sh             one file per task (54 tasks at 9.4)
+lib/tasks/*.sh             one file per task (68 tasks)
 lib/features/*.sh          framework features (profile, report, snapshot,
                            undo, install, update, completion, metrics,
                            watch, diff)
@@ -249,8 +249,9 @@ bash -n lib/util/*.sh lib/tasks/*.sh lib/features/*.sh lib/ui/*.sh
 shellcheck --severity=warning --shell=bash \
   pi-optimiser.sh lib/util/*.sh lib/tasks/*.sh lib/features/*.sh \
   lib/ui/*.sh scripts/*.sh install.sh
-./pi-optimiser.sh --list-tasks | wc -l   # must equal manifest size
+./pi-optimiser.sh --list-tasks           # must list every manifest entry (plus header/footer)
 ./scripts/build-bundle.sh && dist/pi-optimiser-bundle.sh --version
+shellcheck --severity=warning --shell=bash dist/pi-optimiser-bundle.sh
 ```
 
 On a Pi (hardware smoke — use a throwaway one), minimum:

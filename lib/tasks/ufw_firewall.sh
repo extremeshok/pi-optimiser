@@ -31,9 +31,10 @@ _ufw_ssh_port() {
 # re-reconciles. Keeps the rule list in sync when VPNs or the proxy
 # come or go without requiring --force every time.
 _ufw_fingerprint() {
-  local fp
+  local fp ts_link
   fp="ssh=$(_ufw_ssh_port)"
-  if ip -br link show tailscale0 2>/dev/null | grep -q tailscale0; then
+  ts_link=$(ip -br link show tailscale0 2>/dev/null || true)
+  if [[ "$ts_link" == *tailscale0* ]]; then
     fp+=";tailscale"
   fi
   local wg
@@ -113,7 +114,9 @@ run_ufw_firewall() {
 
   local opened=()
   # Tailscale: only allow if the interface is actually up.
-  if ip -br link show tailscale0 2>/dev/null | grep -q tailscale0; then
+  local ts_link
+  ts_link=$(ip -br link show tailscale0 2>/dev/null || true)
+  if [[ "$ts_link" == *tailscale0* ]]; then
     ufw allow in on tailscale0 comment "pi-optimiser: tailscale mesh" >/dev/null 2>&1 || true
     opened+=("tailscale0")
   fi
@@ -142,7 +145,9 @@ run_ufw_firewall() {
   fi
 
   if ufw --force enable >/dev/null 2>&1; then
-    systemctl enable --now ufw >/dev/null 2>&1 || true
+    if unit_exists ufw.service; then
+      systemctl enable --now ufw >/dev/null 2>&1 || true
+    fi
     log_info "UFW enabled (deny in / allow out; SSH on ${ssh_port}/tcp${opened:+; }${opened[*]})"
     write_json_field "$CONFIG_OPTIMISER_STATE" "firewall.ufw" "enabled"
     write_json_field "$CONFIG_OPTIMISER_STATE" "firewall.ssh_port" "$ssh_port"

@@ -46,25 +46,79 @@ pi_task_register kiosk_monitor \
 #
 # Upstream publishes no git tags yet, so the installer tracks the default
 # branch. A security-conscious operator can pin to a tag or commit SHA
-# once one exists by exporting KIOSK_MONITOR_INSTALL_REF=<ref> (mirrors
-# pi-optimiser's own PI_OPTIMISER_REF). The ref is validated with
-# validate_git_ref before it is interpolated into the download URL.
+# by exporting KIOSK_MONITOR_INSTALL_REF=<ref> (validated with
+# validate_git_ref) and optionally KIOSK_MONITOR_SHA256=<64-hex-sha256>
+# to verify the downloaded installer before execution.
 KIOSK_MONITOR_INSTALL_REF="${KIOSK_MONITOR_INSTALL_REF:-main}"
+KIOSK_MONITOR_SHA256="${KIOSK_MONITOR_SHA256:-}"
+
+# Verify that an existing binary path is an absolute, regular, non-symlink
+# file owned by root and not group/world-writable, in a root-owned directory.
+_kiosk_monitor_verify_trusted_bin() {
+  local bin_path=$1
+  [[ "$bin_path" == /* && -f "$bin_path" && ! -L "$bin_path" ]] || return 1
+  KIOSK_BIN="$bin_path" run_python <<'PY'
+import os
+import stat
+import sys
+
+p = os.environ["KIOSK_BIN"]
+try:
+    st = os.lstat(p)
+    pst = os.lstat(os.path.dirname(p))
+except OSError:
+    sys.exit(1)
+
+if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+    sys.exit(1)
+if not stat.S_ISDIR(pst.st_mode) or pst.st_uid != 0 or (pst.st_mode & 0o022) != 0:
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
+_kiosk_monitor_verify_sha256() {
+  local file_path=$1 expected=$2
+  FILE_PATH="$file_path" EXPECTED_SHA256="$expected" run_python <<'PY'
+import hashlib
+import hmac
+import os
+import sys
+
+file_path = os.environ["FILE_PATH"]
+expected = os.environ["EXPECTED_SHA256"].lower()
+h = hashlib.sha256()
+with open(file_path, "rb") as fh:
+    while True:
+        chunk = fh.read(65536)
+        if not chunk:
+            break
+        h.update(chunk)
+actual = h.hexdigest().lower()
+if not hmac.compare_digest(actual, expected):
+    print(f"SHA-256 mismatch: expected {expected}, got {actual}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
 
 _kiosk_monitor_remote_version() {
-  local install_url=$1 tmp remote_version=""
+  local install_url=$1 tmp _q_tmp="" remote_version=""
   tmp=$(mktemp) || return 1
+  printf -v _q_tmp '%q' "$tmp"
+  # shellcheck disable=SC2064  # path is shell-quoted via printf %q at trap setup
+  trap "rm -f -- ${_q_tmp}" RETURN
   if pi_curl_secure "$install_url" -o "$tmp" && [[ -s "$tmp" ]]; then
-    remote_version=$(grep -m1 '^SCRIPT_VERSION=' "$tmp" | sed -E 's/^SCRIPT_VERSION="?([^"]+)"?.*$/\1/')
+    remote_version=$(grep -m1 '^SCRIPT_VERSION=' "$tmp" 2>/dev/null | sed -E 's/^SCRIPT_VERSION="?([^"]+)"?.*$/\1/' || true)
   fi
-  rm -f "$tmp"
+  rm -f -- "$tmp"
   [[ -n "$remote_version" ]] || return 1
   printf '%s\n' "$remote_version"
 }
 
 _kiosk_monitor_local_version() {
+  local bin_path=$1
   local local_version=""
-  local_version=$(kiosk-monitor --version 2>/dev/null | head -n1 | sed -E 's/.*version:?[[:space:]]*//; s/^[^0-9]*//' || true)
+  local_version=$("$bin_path" --version 2>/dev/null | head -n1 | sed -E 's/.*version:?[[:space:]]*//; s/^[^0-9]*//' || true)
   [[ -n "$local_version" ]] || return 1
   printf '%s\n' "$local_version"
 }
@@ -90,11 +144,11 @@ PY
 }
 
 _kiosk_monitor_update_if_needed() {
-  local install_url=$1 local_version remote_version
-  local_version=$(_kiosk_monitor_local_version) || {
+  local install_url=$1 bin_path=$2 local_version remote_version
+  local_version=$(_kiosk_monitor_local_version "$bin_path") || {
     local check_output check_rc=0 line
     log_warn "kiosk-monitor: unable to read installed version; running built-in update check"
-    check_output=$(kiosk-monitor --update --check 2>&1) || check_rc=$?
+    check_output=$("$bin_path" --update --check 2>&1) || check_rc=$?
     while IFS= read -r line; do
       [[ -n "$line" ]] && log_info "kiosk-monitor: $line"
     done <<< "$check_output"
@@ -103,8 +157,8 @@ _kiosk_monitor_update_if_needed() {
       return 1
     fi
     if grep -Eiq 'update available|newer' <<<"$check_output"; then
-      log_info "kiosk-monitor update available; running kiosk-monitor --update"
-      kiosk-monitor --update || return 1
+      log_info "kiosk-monitor update available; running $bin_path --update"
+      "$bin_path" --update || return 1
     fi
     return 0
   }
@@ -117,8 +171,8 @@ _kiosk_monitor_update_if_needed() {
   write_json_field "$CONFIG_OPTIMISER_STATE" "display.kiosk_monitor_last_check" \
     "$(date --iso-8601=seconds 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')"
   if _version_gt "$remote_version" "$local_version"; then
-    log_info "kiosk-monitor update available; running kiosk-monitor --update"
-    if ! kiosk-monitor --update; then
+    log_info "kiosk-monitor update available; running $bin_path --update"
+    if ! "$bin_path" --update; then
       log_error "kiosk-monitor --update failed"
       return 1
     fi
@@ -150,12 +204,25 @@ run_kiosk_monitor() {
     log_error "kiosk-monitor: invalid KIOSK_MONITOR_INSTALL_REF '$KIOSK_MONITOR_INSTALL_REF'"
     return 1
   fi
+  if [[ -n "$KIOSK_MONITOR_SHA256" && ! "$KIOSK_MONITOR_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    log_error "kiosk-monitor: invalid KIOSK_MONITOR_SHA256 (must be 64 hex characters)"
+    return 1
+  fi
   local install_url="https://raw.githubusercontent.com/extremeshok/kiosk-monitor/${KIOSK_MONITOR_INSTALL_REF}/kiosk-monitor.sh"
-  if command -v kiosk-monitor >/dev/null 2>&1; then
-    local kiosk_path
-    kiosk_path=$(command -v kiosk-monitor)
-    log_info "kiosk-monitor already installed at $kiosk_path; checking for updates"
-    _kiosk_monitor_update_if_needed "$install_url" || return 1
+
+  local existing_bin=""
+  if [[ -e "$kiosk_bin" || -L "$kiosk_bin" ]]; then
+    existing_bin=$kiosk_bin
+  elif command -v kiosk-monitor >/dev/null 2>&1; then
+    existing_bin=$(command -v kiosk-monitor)
+  fi
+  if [[ -n "$existing_bin" ]]; then
+    if ! _kiosk_monitor_verify_trusted_bin "$existing_bin"; then
+      log_error "kiosk-monitor: refusing to execute untrusted or non-root-owned binary at $existing_bin"
+      return 1
+    fi
+    log_info "kiosk-monitor already installed at $existing_bin; checking for updates"
+    _kiosk_monitor_update_if_needed "$install_url" "$existing_bin" || return 1
     write_json_field "$CONFIG_OPTIMISER_STATE" "display.kiosk_monitor" "installed"
     return 0
   fi
@@ -177,10 +244,11 @@ run_kiosk_monitor() {
   record_created "$kiosk_service"
   record_created "$kiosk_conf"
 
-  local tmp_installer
+  local tmp_installer _q_installer=""
   tmp_installer=$(mktemp) || { log_error "kiosk-monitor: mktemp failed"; return 1; }
-  # shellcheck disable=SC2064  # expand tmp path now, not at trap-fire time
-  trap "rm -f \"$tmp_installer\"" RETURN
+  printf -v _q_installer '%q' "$tmp_installer"
+  # shellcheck disable=SC2064  # path is shell-quoted via printf %q at trap setup
+  trap "rm -f -- ${_q_installer}" RETURN
 
   if ! pi_curl_secure "$install_url" -o "$tmp_installer"; then
     log_error "kiosk-monitor: failed to download installer from $install_url"
@@ -189,6 +257,18 @@ run_kiosk_monitor() {
   if [[ ! -s "$tmp_installer" ]]; then
     log_error "kiosk-monitor: downloaded installer is empty"
     return 1
+  fi
+
+  if [[ -n "$KIOSK_MONITOR_SHA256" ]]; then
+    if ! _kiosk_monitor_verify_sha256 "$tmp_installer" "$KIOSK_MONITOR_SHA256"; then
+      log_error "kiosk-monitor: installer SHA-256 verification FAILED; refusing to execute"
+      return 1
+    fi
+    log_info "kiosk-monitor: verified installer SHA-256 against KIOSK_MONITOR_SHA256 (ref: $KIOSK_MONITOR_INSTALL_REF)"
+  elif validate_commit_sha "$KIOSK_MONITOR_INSTALL_REF"; then
+    log_info "kiosk-monitor: installing from pinned commit ref $KIOSK_MONITOR_INSTALL_REF (no KIOSK_MONITOR_SHA256 set)"
+  else
+    log_warn "kiosk-monitor: installing from unpinned branch ref '$KIOSK_MONITOR_INSTALL_REF' without KIOSK_MONITOR_SHA256; pin KIOSK_MONITOR_INSTALL_REF and KIOSK_MONITOR_SHA256 for strict supply-chain verification"
   fi
 
   if ! bash "$tmp_installer" --install; then

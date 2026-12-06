@@ -167,6 +167,19 @@ if match_in_target is not None:
         else:
             new_body.append(raw)
     sections[sec_idx] = (name, new_body)
+    # Also drop duplicate copies of the same line in any other section
+    # block sharing the exact same name (e.g. preamble 'all' vs a later
+    # '[all]' block) so a trailing block cannot leave conflicting copies.
+    for other_idx, (other_name, other_body) in enumerate(sections):
+        if other_idx == sec_idx or other_name != target_section:
+            continue
+        filtered = [
+            raw for raw in other_body
+            if raw.strip().lstrip('#').strip().lower() != line_lower
+        ]
+        if len(filtered) != len(other_body):
+            sections[other_idx] = (other_name, filtered)
+            changed = True
 else:
     # Not in target section. If another section has it, warn but DO
     # NOT remove it — the operator may have put it there deliberately.
@@ -437,6 +450,17 @@ if match_in_target is not None:
         else:
             new_body.append(raw)
     sections[sec_idx] = (name, new_body)
+    # Also drop duplicate copies of the same key in any other section
+    # block sharing the exact same name (e.g. preamble 'all' vs a later
+    # '[all]' block) so a trailing duplicate cannot silently override
+    # the updated preamble value at boot.
+    for other_idx, (other_name, other_body) in enumerate(sections):
+        if other_idx == sec_idx or other_name != target_section:
+            continue
+        filtered = [raw for raw in other_body if not is_key_line(raw, key)]
+        if len(filtered) != len(other_body):
+            sections[other_idx] = (other_name, filtered)
+            changed = True
 else:
     if match_foreign_section is not None:
         _warn(

@@ -1,6 +1,6 @@
 # >>> pi-task
 # id: boot_config
-# version: 1.2.0
+# version: 1.3.0
 # description: Apply recommended display settings (KMS overlay, HDMI hotplug)
 # category: display
 # default_enabled: 1
@@ -11,7 +11,7 @@
 pi_task_register boot_config \
   description="Apply recommended display settings (KMS overlay, HDMI hotplug)" \
   category=display \
-  version=1.2.0 \
+  version=1.3.0 \
   default_enabled=1 \
   power_sensitive=1 \
   reboot_required=1
@@ -23,24 +23,31 @@ _boot_config_entries() {
   local -a entries=(
     "dtoverlay=vc4-kms-v3d"
     "disable_overscan=1"
-    "hdmi_force_hotplug=1"
-    "dtparam=audio=on"
   )
+  # Skip forced HDMI hotplug and audio activation on headless runs so
+  # boot_config does not conflict with --headless-gpu-mem or
+  # --headless-power-save.
+  if [[ ${HEADLESS_GPU_MEM:-0} -eq 0 && ${HEADLESS_POWER_SAVE:-0} -eq 0 ]]; then
+    entries+=(
+      "hdmi_force_hotplug=1"
+      "dtparam=audio=on"
+    )
+  fi
   # Pi 5 uses unified memory (gpu_mem ignored), runs at rated clock
   # (arm_boost no-op), and ships KMS-only (legacy framebuffer_* keys
   # have no effect). Keep these on Pi 4 and older only.
   #
   # gpu_mem=320 is a display-centric split — raises GPU RAM for
   # dual-display KMS. Don't set it on headless runs
-  # (KEEP_SCREEN_BLANKING=1 or HEADLESS_GPU_MEM=1), since those
-  # paths want the RAM back for the CPU.
+  # (KEEP_SCREEN_BLANKING=1, HEADLESS_GPU_MEM=1, HEADLESS_POWER_SAVE=1),
+  # since those paths want the RAM back for the CPU.
   if ! is_pi5; then
     entries+=(
       "framebuffer_depth=32"
       "framebuffer_ignore_alpha=1"
       "arm_boost=1"
     )
-    if [[ ${KEEP_SCREEN_BLANKING:-0} -eq 0 && ${HEADLESS_GPU_MEM:-0} -eq 0 ]]; then
+    if [[ ${KEEP_SCREEN_BLANKING:-0} -eq 0 && ${HEADLESS_GPU_MEM:-0} -eq 0 && ${HEADLESS_POWER_SAVE:-0} -eq 0 ]]; then
       entries+=("gpu_mem=320")
     fi
   fi
@@ -68,7 +75,7 @@ run_boot_config() {
   local rc=0
   apply_config_entries "boot_config" all "${entries[@]}" || rc=$?
   case $rc in
-    0) log_info "Boot config tuned for Raspberry Pi desktop display" ;;
+    0) log_info "Boot config tuned in config.txt. Reboot required for display/firmware changes to take effect." ;;
     1) log_info "Boot config already matched recommended defaults" ;;
     *) log_warn "One or more boot config entries failed to apply" ;;
   esac

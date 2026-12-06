@@ -6,7 +6,7 @@ Thanks for considering a contribution! This project is used to bootstrap Raspber
 Please include the following when filing an issue:
 - Output of `./pi-optimiser.sh --status`
 - Relevant excerpts from `/var/log/pi-optimiser.log`
-- Model of Raspberry Pi (Pi 5/500, Pi 4/400, Pi 3, Pi Zero 2, etc.)
+- Model of Raspberry Pi (Pi 5/500/500+/CM5, Pi 4/400/CM4, Pi 3, Pi Zero 2, etc.)
 - Raspberry Pi OS version (`cat /etc/os-release`)
 - Any flags used when running the optimiser
 
@@ -32,8 +32,8 @@ Please include the following when filing an issue:
 ## Code Review Expectations
 Maintainers will check for:
 - Idempotent behaviour and safe defaults.
-- Proper logging and state tracking in `/etc/pi-optimiser/state`.
-- Compatibility with supported hardware (Pi 5/500, 4/400, 3, Zero 2).
+- Proper logging and state tracking in `/etc/pi-optimiser/state.json`.
+- Compatibility with supported hardware (Pi 5/500/500+/CM5, 4/400/CM4, 3, Zero 2).
 - Clear documentation updates accompanying user-visible changes.
 
 Automated contributors should also read [AGENTS.md](AGENTS.md), which

@@ -1,8 +1,8 @@
 # ======================================================================
 # lib/util/apt.sh — apt wrappers
 #
-# Functions: apt_update_once, ensure_packages, apt_wait_for_lock,
-#            pi_curl_secure
+# Functions: apt_update_once, is_package_installed, ensure_packages,
+#            apt_wait_for_lock, pi_curl_secure
 # Globals (read):  APT_UPDATED, NETWORK_AVAILABLE, APT_LOCK_BUSY
 # Globals (write): APT_UPDATED, APT_LOCK_BUSY
 # ======================================================================
@@ -22,7 +22,9 @@
 # override) are appended; curl honours the last occurrence of a repeated
 # option, so callers can tighten a timeout per-call.
 pi_curl_secure() {
-  curl --fail --silent --show-error --location \
+  # `-q` MUST remain the very first argument so curl ignores ~/.curlrc
+  # even when invoked under `sudo -E`.
+  curl -q --fail --silent --show-error --location \
     --proto '=https' --proto-redir '=https' \
     --max-redirs 5 \
     --connect-timeout 15 --max-time 120 \
@@ -84,12 +86,22 @@ apt_update_once() {
   return 0
 }
 
+# Return 0 iff a Debian package is fully installed (excludes residual
+# "deinstall ok config-files" entries that plain `dpkg -s` can accept).
+is_package_installed() {
+  local pkg=${1:-}
+  [[ -n "$pkg" ]] || return 1
+  local status
+  status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)
+  [[ "$status" == "install ok installed" ]]
+}
+
 # Install missing packages via apt-get when required.
 ensure_packages() {
   local -a missing=()
   local pkg
   for pkg in "$@"; do
-    if ! dpkg -s "$pkg" >/dev/null 2>&1; then
+    if ! is_package_installed "$pkg"; then
       missing+=("$pkg")
     fi
   done

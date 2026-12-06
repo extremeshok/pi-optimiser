@@ -1,6 +1,6 @@
 # >>> pi-task
 # id: hailo
-# version: 1.1.0
+# version: 1.2.0
 # description: Install Hailo NPU drivers for Raspberry Pi Hailo hardware (Pi 5)
 # category: integrations
 # default_enabled: 0
@@ -13,7 +13,7 @@
 pi_task_register hailo \
   description="Install Hailo NPU drivers for Raspberry Pi Hailo hardware (Pi 5)" \
   category=integrations \
-  version=1.1.0 \
+  version=1.2.0 \
   default_enabled=0 \
   flags="--install-hailo,--hailo-hardware" \
   gate_var=INSTALL_HAILO \
@@ -21,7 +21,13 @@ pi_task_register hailo \
 
 _hailo_pkg_installed() {
   local pkg=$1
-  dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -qx 'install ok installed'
+  if declare -F is_package_installed >/dev/null 2>&1; then
+    is_package_installed "$pkg"
+    return
+  fi
+  local status
+  status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)
+  [[ "$status" == "install ok installed" ]]
 }
 
 _hailo_label() {
@@ -55,18 +61,32 @@ _hailo_detect_hardware() {
     return 0
   fi
   if command -v lspci >/dev/null 2>&1; then
-    local pci
-    pci=$(lspci -nn 2>/dev/null | grep -i 'hailo' || true)
-    if [[ -n "$pci" ]]; then
-      if grep -Eiq 'Hailo-10H|Hailo[[:space:]-]?10' <<<"$pci"; then
+    local pci_all
+    pci_all=$(lspci -nn 2>/dev/null || true)
+    if [[ -n "$pci_all" ]]; then
+      # Match PCI vendor:device IDs first so detection works even with
+      # an older pci.ids database that omits Hailo model strings.
+      if grep -Eiq '\[1e60:45c4\]' <<<"$pci_all"; then
         printf '%s\n' "hat2"
         return 0
       fi
-      if grep -Eiq 'Hailo-8L?|Hailo[[:space:]-]?8' <<<"$pci"; then
+      if grep -Eiq '\[1e60:2864\]' <<<"$pci_all"; then
         printf '%s\n' "hat"
         return 0
       fi
-      return 2
+      local pci
+      pci=$(grep -iE 'hailo|\[1e60:' <<<"$pci_all" || true)
+      if [[ -n "$pci" ]]; then
+        if grep -Eiq 'Hailo-10H|Hailo[[:space:]-]?10' <<<"$pci"; then
+          printf '%s\n' "hat2"
+          return 0
+        fi
+        if grep -Eiq 'Hailo-8L?|Hailo[[:space:]-]?8' <<<"$pci"; then
+          printf '%s\n' "hat"
+          return 0
+        fi
+        return 2
+      fi
     fi
   fi
   return 1
@@ -180,6 +200,16 @@ run_hailo() {
     fi
   fi
 
+  # On HAT+ 2 (Hailo-10H), warn if legacy hailo_pci is loaded alongside
+  # hailo1x_pci so the operator knows to clear conflicting drivers.
+  if [[ $hardware == "hat2" ]] && command -v lsmod >/dev/null 2>&1; then
+    local loaded_mods
+    loaded_mods=$(lsmod 2>/dev/null || true)
+    if grep -Eq '^hailo_pci[[:space:]]' <<<"$loaded_mods"; then
+      log_warn "Legacy hailo_pci kernel module is loaded; Hailo HAT+ 2 requires hailo1x_pci (remove conflicting hailo-dkms and reboot)"
+    fi
+  fi
+
   # DKMS may be queued for a kernel build; surface its state so the
   # operator knows whether a reboot is needed before inference works.
   if command -v dkms >/dev/null 2>&1; then
@@ -194,6 +224,9 @@ run_hailo() {
   log_info "Next:"
   log_info "  1. Reboot so the DKMS module loads against the running kernel."
   log_info "  2. Verify with 'hailortcli fw-control identify' (or ls /dev/hailo*)."
+  if [[ $hardware == "hat2" ]]; then
+    log_info "  3. For local inference on Hailo HAT+ 2, you can install hailo-ollama (sudo apt install hailo-ollama)."
+  fi
   write_json_field "$CONFIG_OPTIMISER_STATE" "integrations.hailo" "$hardware"
   write_json_field "$CONFIG_OPTIMISER_STATE" "integrations.hailo_package" "$pkg"
 }

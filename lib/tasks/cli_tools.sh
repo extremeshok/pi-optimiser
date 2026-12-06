@@ -1,16 +1,16 @@
 # >>> pi-task
 # id: cli_tools
-# version: 1.1.0
-# description: Install common command-line tools (htop, tmux, vim, curl)
+# version: 1.2.0
+# description: Install common command-line tools (htop, iftop, iotop, pigz, screen, tmux)
 # category: packages
 # default_enabled: 1
 # power_sensitive: 0
 # <<< pi-task
 
 pi_task_register cli_tools \
-  description="Install common command-line tools (htop, tmux, vim, curl)" \
+  description="Install common command-line tools (htop, iftop, iotop, pigz, screen, tmux)" \
   category=packages \
-  version=1.1.0 \
+  version=1.2.0 \
   default_enabled=1
 
 run_cli_tools() {
@@ -26,7 +26,7 @@ run_cli_tools() {
   local -a missing=()
   local pkg
   for pkg in "${packages[@]}"; do
-    if ! dpkg -s "$pkg" >/dev/null 2>&1; then
+    if ! is_package_installed "$pkg"; then
       missing+=("$pkg")
     fi
   done

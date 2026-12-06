@@ -1,17 +1,19 @@
 # >>> pi-task
 # id: remove_bloat
-# version: 1.3.0
+# version: 1.4.0
 # description: Remove preinstalled demo and educational packages
 # category: packages
 # default_enabled: 1
 # power_sensitive: 0
+# flags: --remove-cups
 # <<< pi-task
 
 pi_task_register remove_bloat \
   description="Remove preinstalled demo and educational packages" \
   category=packages \
-  version=1.3.0 \
-  default_enabled=1
+  version=1.4.0 \
+  default_enabled=1 \
+  flags="--remove-cups"
 
 # NOTE: Raspberry Pi Connect (raspberrypi-connect / rpi-connect*) is
 # deliberately NOT purged here. It is a first-party remote-access tool —
@@ -20,13 +22,13 @@ pi_task_register remove_bloat \
 # back in. It is not demo/educational bloat.
 
 # Decide whether the current run counts as "non-desktop" — kiosk /
-# server / headless-iot all qualify, and so does an explicit
-# --remove-cups or KEEP_SCREEN_BLANKING=1 flag. Plain runs (no
-# profile selected) leave CUPS alone so we don't break printing on
-# someone's desktop Pi by surprise.
+# server / headless-iot profiles, --headless-gpu-mem / --headless-power-save,
+# or an explicit --remove-cups all qualify. KEEP_SCREEN_BLANKING=1 alone
+# does NOT trigger CUPS removal (desktop users may want normal screen
+# blanking without losing printing).
 _remove_bloat_is_headless() {
   [[ ${REMOVE_CUPS:-0} -eq 1 ]] && return 0
-  [[ ${KEEP_SCREEN_BLANKING:-0} -eq 1 ]] && return 0
+  [[ ${HEADLESS_GPU_MEM:-0} -eq 1 || ${HEADLESS_POWER_SAVE:-0} -eq 1 ]] && return 0
   case ${PI_PROFILE:-} in
     kiosk|server|headless-iot) return 0 ;;
   esac
@@ -71,8 +73,10 @@ run_remove_bloat() {
       'cups-ipp-utils'
       'cups-server-common'
       'libcups2'
+      'libcups2t64'
       'libcupsfilters*'
       'libcupsimage2'
+      'libcupsimage2t64'
       'printer-driver-*'
       'system-config-printer-common'
       'system-config-printer-udev'

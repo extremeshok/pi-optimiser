@@ -3,7 +3,7 @@
 # Coded by Adrian Jon Kriel :: admin@extremeshok.com
 # Project home: https://github.com/extremeshok/pi-optimiser
 # ======================================================================
-# pi-optimiser.sh :: version 9.7.1
+# pi-optimiser.sh :: version 9.8.0
 #======================================================================
 # One-shot optimiser for Raspberry Pi OS desktops. Key capabilities:
 #   - Removes bundled bloatware and trims apt caches for a lean install
@@ -33,9 +33,77 @@ if [[ ${BASH_VERSINFO[0]} -lt 4 ]]; then
   exit 1
 fi
 
+# Sanitize the runtime environment against inherited shell/Python/curl
+# overrides (e.g. `sudo -E` preserving an unprivileged user's env).
+IFS=$' \t\n'
+unset CURL_HOME CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR \
+      PYTHONSTARTUP PYTHONPATH PYTHONHOME PYTHONUSERBASE
+if [[ ${EUID:-$(id -u)} -eq 0 && -z ${PI_OPTIMISER_TEST_KEEP_PATH:-} ]]; then
+  _pi_clean_path=""
+  _pi_seen_path=":"
+  _pi_old_path=${PATH:-}
+  IFS=':' read -ra _pi_path_parts <<< "$_pi_old_path"
+  IFS=$' \t\n'
+  for _pi_dir in "${_pi_path_parts[@]}"; do
+    case "$_pi_dir" in
+      /usr/local/sbin|/usr/local/bin|/usr/sbin|/usr/bin|/sbin|/bin)
+        if [[ "$_pi_seen_path" != *":$_pi_dir:"* ]]; then
+          _pi_clean_path="${_pi_clean_path:+$_pi_clean_path:}$_pi_dir"
+          _pi_seen_path+="$_pi_dir:"
+        fi
+        ;;
+      /*)
+        # Retain extra absolute, root-owned, non-symlink, non-world-writable
+        # directories (such as root-owned test stub dirs) while stripping
+        # relative, user-owned, and world-writable PATH entries.
+        if [[ "$_pi_dir" != *"/../"* && "$_pi_dir" != */.. \
+              && "$_pi_dir" != *[[:space:][:cntrl:]]* \
+              && -d "$_pi_dir" && ! -L "$_pi_dir" && -O "$_pi_dir" \
+              && -z "$(PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$_pi_dir" -maxdepth 0 -perm -0002 2>/dev/null)" ]]; then
+          if [[ "$_pi_seen_path" != *":$_pi_dir:"* ]]; then
+            _pi_clean_path="${_pi_clean_path:+$_pi_clean_path:}$_pi_dir"
+            _pi_seen_path+="$_pi_dir:"
+          fi
+        fi
+        ;;
+    esac
+  done
+  for _pi_dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+    if [[ "$_pi_seen_path" != *":$_pi_dir:"* ]]; then
+      _pi_clean_path="${_pi_clean_path:+$_pi_clean_path:}$_pi_dir"
+      _pi_seen_path+="$_pi_dir:"
+    fi
+  done
+  PATH="$_pi_clean_path"
+  export PATH
+  unset _pi_clean_path _pi_seen_path _pi_old_path _pi_path_parts _pi_dir
+fi
+
+# Validate path override environment variables before sourcing features.
+if [[ -n "${PI_OPTIMISER_PREFIX:-}" ]]; then
+  if [[ ! "$PI_OPTIMISER_PREFIX" =~ ^(/[A-Za-z0-9._+-]+)+/?$ \
+        || "$PI_OPTIMISER_PREFIX" == *"/../"* \
+        || "$PI_OPTIMISER_PREFIX" == */.. \
+        || "$PI_OPTIMISER_PREFIX" == "/.." \
+        || "$PI_OPTIMISER_PREFIX" == *[[:space:][:cntrl:]]* ]]; then
+    echo "pi-optimiser: invalid PI_OPTIMISER_PREFIX (expected safe absolute path)" >&2
+    exit 1
+  fi
+fi
+if [[ -n "${PI_OPTIMISER_BIN:-}" ]]; then
+  if [[ ! "$PI_OPTIMISER_BIN" =~ ^(/[A-Za-z0-9._+-]+)+$ \
+        || "$PI_OPTIMISER_BIN" == *"/../"* \
+        || "$PI_OPTIMISER_BIN" == */.. \
+        || "$PI_OPTIMISER_BIN" == "/.." \
+        || "$PI_OPTIMISER_BIN" == *[[:space:][:cntrl:]]* ]]; then
+    echo "pi-optimiser: invalid PI_OPTIMISER_BIN (expected safe absolute path)" >&2
+    exit 1
+  fi
+fi
+
 SCRIPT_NAME=$(basename "$0")
 readonly SCRIPT_NAME
-SCRIPT_VERSION="9.7.1"
+SCRIPT_VERSION="9.8.0"
 readonly SCRIPT_VERSION
 
 # Globals consumed by sourced lib/util/*.sh modules; shellcheck cannot
@@ -189,6 +257,28 @@ SUDO_POLICY_REQUIRED=0
 SUDO_POLICY_PASSWORDLESS=0
 INSTALL_OMNIBAN=0
 INSTALL_KIOSK_MONITOR=0
+
+# Pi 5 hardware, NVMe, headless power, security, and networking opt-in flags.
+# shellcheck disable=SC2034  # consumed by lib/tasks/*.sh and lib/util/config_yaml.sh
+{
+PI5_4K_PAGES=0
+PI5_RTC_CHARGE=0
+PI5_POWER_OVERRIDE=0
+PSU_MAX_CURRENT=""
+USB_MAX_CURRENT=0
+NVME_BOOT=0
+PCIE_COMPAT=""
+PCIE_NO_ASPM=0
+PI5_FAN_MODE="balanced"
+INSTALL_EARLYOOM=0
+HEADLESS_POWER_SET=0
+HEADLESS_POWER_SAVE=0
+DISABLE_WIFI=0
+HARDENED_SYSCTL=0
+WIFI_COUNTRY=""
+SSH_KEY_ONLY=0
+TAILSCALE_ROUTER_TUNE=0
+}
 
 # P6 additions — metrics, watch mode, per-task freeze, diff-preview.
 # shellcheck disable=SC2034  # read by lib/features/metrics.sh
@@ -376,6 +466,7 @@ pi_load_manifest() {
     exit 1
   fi
   local line id
+  local -A _manifest_seen=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%%#*}
     line=${line//[[:space:]]/}
@@ -385,9 +476,10 @@ pi_load_manifest() {
       exit 1
     fi
     PI_TASK_ORDER+=("$line")
+    _manifest_seen[$line]=1
   done < "$manifest"
   for id in "${!PI_TASK_DESC[@]}"; do
-    if ! printf '%s\n' "${PI_TASK_ORDER[@]}" | grep -qx "$id"; then
+    if [[ -z "${_manifest_seen[$id]:-}" ]]; then
       log_warn "Task '$id' registered but missing from MANIFEST; appending to end"
       PI_TASK_ORDER+=("$id")
     fi
@@ -417,27 +509,37 @@ Options:
   --skip <task>          Skip the named task (may be repeated)
   --only <task>          Run only the named task (may be repeated)
   --install-tailscale    Configure the Tailscale repository and install the package
+  --tailscale-router-tune Enable IP forwarding and UDP GRO offload for Tailscale routing
   --install-docker       Configure Docker repository if possible and install Engine
   --locale <locale>      Set default system locale (e.g. en_US.UTF-8)
   --proxy-backend <val>  Configure nginx reverse proxy backend (use off/disable/disabled to remove)
   --install-zram         Enable compressed ZRAM swap configuration task
   --zram-algo <algo>     Override ZRAM compression algorithm (lz4|zstd|disabled)
+  --install-earlyoom     Install and enable earlyoom to prevent OOM freezes
   --overclock-conservative Enable CPU/GPU overclock profile (Pi 5/500 2.8 GHz, 4/400/3/Zero 2 firmware-safe)
   --secure-ssh           Harden sshd config and enable fail2ban protection
+  --ssh-key-only         Disable SSH password auth (requires verified authorized_keys)
   --firmware-update      Run rpi-update non-interactively to install latest firmware
   --eeprom-update        Refresh Raspberry Pi bootloader EEPROM via rpi-eeprom-update
   --enable-watchdog      Enable hardware watchdog (dtparam=watchdog=on + systemd)
   --pi5-fan-profile      Apply a Pi 5 PWM fan curve (temps 50/60/67/75 C)
+  --pi5-fan-mode <mode>  Pi 5 PWM fan curve preset: quiet | balanced | aggressive
   --timezone <tz>        Set system timezone (e.g. Europe/London)
   --hostname <name>      Set system hostname
   --ssh-import-github <u> Append authorized_keys from https://github.com/<u>.keys
   --ssh-import-url <url> Append authorized_keys from a https://... URL
   --pcie-gen3            Enable Pi 5 PCIe Gen 3 (dtparam=pciex1_gen=3)
+  --pcie-compat <modes>  Pi 5 PCIe compatibility overlays: no-mip, 32bit-dma (comma-separated)
+  --pi5-4k-pages         Pi 5: boot 4KB-page kernel (kernel8.img) for jemalloc/container compat
+  --pi5-rtc-charge       Pi 5: enable 3.0V trickle charge for rechargeable ML2020 RTC battery
+  --psu-max-current <mA> Pi 5 EEPROM: set non-PD PSU current limit (3000..5000 mA)
+  --usb-max-current      Pi 5: lift USB-A current cap (usb_max_current_enable=1)
   --temp-limit <C>       Set firmware temp_limit (°C)
   --temp-soft-limit <C>  Set firmware temp_soft_limit (°C)
   --initial-turbo <sec>  Set firmware initial_turbo window (seconds)
   --underclock           Apply low-power underclock profile (conflicts with OC)
-  --wifi-powersave-off   Disable Wi-Fi power save via systemd helper
+  --wifi-country <CC>    Set Wi-Fi regulatory domain ISO country code (e.g. GB, US)
+  --wifi-powersave-off   Disable Wi-Fi power save via NetworkManager or systemd helper
   --disable-bluetooth    Disable and mask Bluetooth stack + overlay
   --enable-dns-cache     Enable systemd-resolved stub DNS cache
   --install-wireguard    Install wireguard-tools (mutex with Tailscale)
@@ -447,15 +549,20 @@ Options:
   --install-cli-modern   Install modern CLI bundle (ncdu/ripgrep/fd/bat/nvim)
   --install-net-diag     Install network diagnostics (nmap/iperf3/tcpdump)
   --docker-buildx-multiarch  Install qemu-user-static + seed binfmt for buildx
-  --docker-cgroupv2      Append systemd.unified_cgroup_hierarchy=1 to cmdline
+  --docker-cgroupv2      Enable memory cgroups in cmdline.txt for Docker
   --install-firewall     Install and enable UFW (deny-in, allow SSH + VPN meshes)
+  --hardened-sysctl      Apply kernel network and memory security hardening sysctl drop-in
   --power-off-halt       Pi 5: cut 3V3 on shutdown (~0.01 W idle; disable if HATs use 3V3)
   --nvme-tune            Disable NVMe APST for compatibility with some Pi 5 NVMe HATs
+  --nvme-boot            Pi 5: configure EEPROM NVMe boot order (0xf416) and PCIE_PROBE=1
+  --pcie-no-aspm         Disable PCIe ASPM/L0s alongside NVMe APST for HAT stability
   --quiet-boot           Hide the rainbow splash and silence kernel log at boot
   --disable-leds         Turn off activity/power/ethernet LEDs (headless/rack)
   --install-pi-connect   Install Raspberry Pi Connect (browser-based remote access)
   --remove-cups          Purge CUPS/printer packages (auto on kiosk/server/headless-iot)
   --headless-gpu-mem     Pi <=4: shrink GPU mem split to 16 MB for headless (Pi 5 ignored)
+  --headless-power-save  Disable camera/display auto-detect and audio on headless Pis
+  --disable-wifi         Disable onboard Wi-Fi overlay (refuses if default route uses wlan*)
   --install-chrony       Replace systemd-timesyncd with chrony (flaky-network devices)
   --disable-ipv6         Disable IPv6 via sysctl (leaves a restorable drop-in)
   --usb-uas-quirks       Auto-detect known-bad USB-SATA adapters and disable UAS
@@ -528,7 +635,7 @@ unset _pi_self _resolved
 LIB_UTIL_DIR="$SCRIPT_DIR/lib/util"
 if [[ ! -d "$LIB_UTIL_DIR" ]]; then
   echo "pi-optimiser: missing library directory $LIB_UTIL_DIR" >&2
-  echo "  Re-download the project or run lib/bootstrap install." >&2
+  echo "  Re-download the project, run install.sh, or run --migrate from a checkout." >&2
   exit 1
 fi
 for _util in log python state backup config_txt cmdline fstab sshd apt systemd model hardware preflight validate config_yaml; do
@@ -606,6 +713,26 @@ pi_task_gate_active() {
       ;;
     zram)
       [[ ${INSTALL_ZRAM:-0} -ne 0 || "${ZRAM_ALGO_OVERRIDE:-}" == "disabled" ]]
+      return
+      ;;
+    pi5_power_override)
+      [[ ${PI5_POWER_OVERRIDE:-0} -ne 0 || -n "${PSU_MAX_CURRENT:-}" || ${USB_MAX_CURRENT:-0} -ne 0 ]]
+      return
+      ;;
+    headless_power)
+      [[ ${HEADLESS_POWER_SET:-0} -ne 0 || ${HEADLESS_POWER_SAVE:-0} -ne 0 || ${DISABLE_WIFI:-0} -ne 0 ]]
+      return
+      ;;
+    nvme_tune)
+      [[ ${NVME_TUNE:-0} -ne 0 || ${PCIE_NO_ASPM:-0} -ne 0 ]]
+      return
+      ;;
+    secure_ssh)
+      [[ ${SECURE_SSH:-0} -ne 0 || ${SSH_KEY_ONLY:-0} -ne 0 ]]
+      return
+      ;;
+    tailscale)
+      [[ ${INSTALL_TAILSCALE:-0} -ne 0 || ${TAILSCALE_ROUTER_TUNE:-0} -ne 0 ]]
       return
       ;;
   esac
@@ -1275,6 +1402,74 @@ parse_args() {
         ;;
       --install-omniban)     INSTALL_OMNIBAN=1 ;;
       --install-kiosk-monitor) INSTALL_KIOSK_MONITOR=1 ;;
+      --pi5-4k-pages)        PI5_4K_PAGES=1 ;;
+      --pi5-rtc-charge)      PI5_RTC_CHARGE=1 ;;
+      --psu-max-current)
+        if [[ $# -lt 2 ]]; then echo "--psu-max-current requires a value in mA (3000..5000)" >&2; exit 1; fi
+        if ! validate_psu_max_current "$2"; then
+          echo "--psu-max-current: invalid value '$2' (expected integer in 3000..5000 mA)" >&2
+          exit 1
+        fi
+        PSU_MAX_CURRENT=$((10#$2))
+        PI5_POWER_OVERRIDE=1
+        shift
+        ;;
+      --usb-max-current)
+        USB_MAX_CURRENT=1
+        PI5_POWER_OVERRIDE=1
+        ;;
+      --nvme-boot)           NVME_BOOT=1 ;;
+      --pcie-compat)
+        if [[ $# -lt 2 ]]; then echo "--pcie-compat requires modes (no-mip,32bit-dma)" >&2; exit 1; fi
+        if ! validate_pcie_compat "$2"; then
+          echo "--pcie-compat: invalid value '$2' (expected comma-separated values from: no-mip, 32bit-dma)" >&2
+          exit 1
+        fi
+        PCIE_COMPAT=$2
+        shift
+        ;;
+      --pcie-no-aspm)
+        PCIE_NO_ASPM=1
+        NVME_TUNE=1
+        ;;
+      --pi5-fan-mode)
+        if [[ $# -lt 2 ]]; then echo "--pi5-fan-mode requires a mode (quiet|balanced|aggressive)" >&2; exit 1; fi
+        if ! validate_fan_mode "$2"; then
+          echo "--pi5-fan-mode: invalid value '$2' (allowed: quiet, balanced, aggressive)" >&2
+          exit 1
+        fi
+        PI5_FAN_MODE=$2
+        INSTALL_PI5_FAN_PROFILE=1
+        shift
+        ;;
+      --install-earlyoom)    INSTALL_EARLYOOM=1 ;;
+      --headless-power-save)
+        HEADLESS_POWER_SAVE=1
+        HEADLESS_POWER_SET=1
+        ;;
+      --disable-wifi)
+        DISABLE_WIFI=1
+        HEADLESS_POWER_SET=1
+        ;;
+      --hardened-sysctl)     HARDENED_SYSCTL=1 ;;
+      --wifi-country)
+        if [[ $# -lt 2 ]]; then echo "--wifi-country requires a 2-letter ISO country code (e.g. GB, US)" >&2; exit 1; fi
+        local _wifi_cc=${2^^}
+        if ! validate_wifi_country "$_wifi_cc"; then
+          echo "--wifi-country: invalid value '$2' (expected 2-letter ISO 3166-1 alpha-2 code, e.g. GB, US)" >&2
+          exit 1
+        fi
+        WIFI_COUNTRY=$_wifi_cc
+        shift
+        ;;
+      --ssh-key-only)
+        SSH_KEY_ONLY=1
+        SECURE_SSH=1
+        ;;
+      --tailscale-router-tune)
+        TAILSCALE_ROUTER_TUNE=1
+        INSTALL_TAILSCALE=1
+        ;;
       --docker-cgroupv2)      DOCKER_CGROUPV2=1 ;;
       --yes|-y|--non-interactive) PI_NON_INTERACTIVE=1 ;;
       --uninstall)           PI_UNINSTALL=1 ;;
@@ -1338,25 +1533,25 @@ parse_args() {
         # entry in /boot/firmware/config.txt. An embedded newline would
         # inject a second firmware directive (e.g. disable_eeprom).
         # Accept only a small integer range the firmware actually honours.
-        if ! [[ $2 =~ ^[0-9]{1,3}$ ]] || (( $2 < 40 || $2 > 85 )); then
+        if ! validate_int_range "$2" 40 85; then
           echo "--temp-limit expects an integer in 40..85 (degrees C)" >&2; exit 1
         fi
-        TEMP_LIMIT=$2; THERMAL_THRESHOLDS_SET=1; shift
+        TEMP_LIMIT=$((10#$2)); THERMAL_THRESHOLDS_SET=1; shift
         ;;
       --temp-soft-limit)
         if [[ $# -lt 2 ]]; then echo "--temp-soft-limit requires a value" >&2; exit 1; fi
-        if ! [[ $2 =~ ^[0-9]{1,3}$ ]] || (( $2 < 40 || $2 > 85 )); then
+        if ! validate_int_range "$2" 40 85; then
           echo "--temp-soft-limit expects an integer in 40..85 (degrees C)" >&2; exit 1
         fi
-        TEMP_SOFT_LIMIT=$2; THERMAL_THRESHOLDS_SET=1; shift
+        TEMP_SOFT_LIMIT=$((10#$2)); THERMAL_THRESHOLDS_SET=1; shift
         ;;
       --initial-turbo)
         if [[ $# -lt 2 ]]; then echo "--initial-turbo requires a value" >&2; exit 1; fi
         # initial_turbo is documented as 0..60 seconds in the Pi firmware.
-        if ! [[ $2 =~ ^[0-9]{1,3}$ ]] || (( $2 > 60 )); then
+        if ! validate_int_range "$2" 0 60; then
           echo "--initial-turbo expects an integer in 0..60 (seconds)" >&2; exit 1
         fi
-        INITIAL_TURBO=$2; THERMAL_THRESHOLDS_SET=1; shift
+        INITIAL_TURBO=$((10#$2)); THERMAL_THRESHOLDS_SET=1; shift
         ;;
       --keep-screen-blanking)
         KEEP_SCREEN_BLANKING=1
@@ -1530,58 +1725,22 @@ main() {
   PI_WATCH_ARGV=("$@")
 
   # Capture argv for the TUI gate check (skip the menu when any action
-  # flag is explicitly passed).
+  # flag is explicitly passed). PI_CLI_ACTION_FLAGS is populated after
+  # pi_load_tasks + pi_load_manifest below so PI_TASK_ORDER is non-empty.
   # shellcheck disable=SC2034  # read by lib/ui/tui.sh::pi_tui_should_launch
   PI_ARGV_RAW=" $* "
-  # Flags that clearly mean "don't show the menu." Global/mode flags are
-  # listed here; every TASK flag is appended from the task registry just
-  # below so this set can never drift out of sync with the tasks again
-  # (it previously omitted --wifi-powersave-off, --zram-algo, --temp-limit
-  # and others, so passing them on an interactive TTY wrongly launched the
-  # whiptail menu instead of running the requested task).
-  # shellcheck disable=SC2034
-  PI_CLI_ACTION_FLAGS=(
-    --force --dry-run --diff --status --list-tasks --list-profiles --report
-    --validate-config --self-test --snapshot --restore
-    --undo --update --check-update --enable-update-timer
-    --disable-update-timer --uninstall --migrate --rollback
-    --only --skip
-    --hostname --timezone --locale --proxy-backend
-    --profile --config
-  )
-  # Append every flag declared in a task's `flags=` metadata (and the
-  # value-companion flags that gate the same tasks). PI_TASK_FLAGS is the
-  # single source of truth populated by pi_task_register.
-  local _tid _tflag
-  local -a _task_flag_tokens=()
-  for _tid in "${PI_TASK_ORDER[@]}"; do
-    [[ -n "${PI_TASK_FLAGS[$_tid]:-}" ]] || continue
-    IFS=',' read -ra _task_flag_tokens <<< "${PI_TASK_FLAGS[$_tid]}"
-    for _tflag in "${_task_flag_tokens[@]}"; do
-      _tflag=${_tflag//[[:space:]]/}
-      [[ -n "$_tflag" ]] && PI_CLI_ACTION_FLAGS+=("$_tflag")
-    done
-  done
-  # Value-companion flags that tune a task but aren't its gate flag, so
-  # they don't appear in PI_TASK_FLAGS. Adding them keeps the TUI gate
-  # correct when only one of these is passed.
-  PI_CLI_ACTION_FLAGS+=(
-    --usb-uas-extra --zram-algo --temp-limit --temp-soft-limit
-    --initial-turbo --docker-buildx-multiarch --docker-cgroupv2
-    --wifi-powersave-off --disable-bluetooth --hailo-hardware
-    --refresh-default-days --refresh-task
-  )
 
   # Pre-scan argv for flags that change config-load decisions. We need
   # to know these BEFORE parse_args so the saved config loads first
   # (giving CLI flags the final say) and info-only commands skip it
   # entirely. This is a deliberately lax scan — parse_args does the
   # strict validation shortly after.
-  local _pi_info_only=0 _pi_no_config_early=0 _pi_cfg_path_early=""
+  local _pi_info_only=0 _pi_no_config_early=0 _pi_cfg_path_early="" _pi_cfg_explicit=0
   local _arg _prev=""
   for _arg in "$@"; do
     if [[ "$_prev" == "--config" ]]; then
       _pi_cfg_path_early=$_arg
+      _pi_cfg_explicit=1
       _prev=""
       continue
     fi
@@ -1616,10 +1775,18 @@ main() {
 
   # Load persisted config BEFORE parse_args so CLI flags win. Skipped
   # entirely for info-only commands (--help, --version, --list-tasks)
-  # and when --no-config is passed.
+  # and when --no-config is passed. Explicit --config must fail loud
+  # when missing or invalid; only an absent default config is optional.
   if [[ $_pi_info_only -eq 0 && $_pi_no_config_early -eq 0 ]]; then
-    if [[ -n "$_pi_cfg_path_early" ]]; then
-      pi_config_load "$_pi_cfg_path_early" || true
+    if [[ $_pi_cfg_explicit -eq 1 ]]; then
+      if [[ -z "$_pi_cfg_path_early" ]]; then
+        echo "pi-optimiser: --config requires a non-empty path" >&2
+        exit 1
+      fi
+      if ! pi_config_load "$_pi_cfg_path_early"; then
+        echo "pi-optimiser: failed to load config file '$_pi_cfg_path_early'" >&2
+        exit 1
+      fi
     elif [[ -f "${PI_CONFIG_DEFAULT:-/etc/pi-optimiser/config.yaml}" ]]; then
       pi_config_load "$PI_CONFIG_DEFAULT" || true
     fi
@@ -1627,9 +1794,46 @@ main() {
 
   parse_args "$@"
 
-  # Tasks must be sourced before --list-tasks so the registry is populated.
+  # Tasks must be sourced before --list-tasks and before populating
+  # PI_CLI_ACTION_FLAGS so the registry and PI_TASK_ORDER are populated.
   pi_load_tasks
   pi_load_manifest
+
+  # Flags that clearly mean "don't show the menu." Global/mode flags are
+  # listed here; every TASK flag is appended from the task registry just
+  # below so this set stays in sync with all registered tasks.
+  # shellcheck disable=SC2034
+  PI_CLI_ACTION_FLAGS=(
+    --force --dry-run --diff --status --list-tasks --list-profiles --report
+    --validate-config --self-test --snapshot --restore
+    --undo --update --check-update --enable-update-timer
+    --disable-update-timer --uninstall --migrate --rollback
+    --only --skip
+    --hostname --timezone --locale --proxy-backend
+    --profile --config --watch --freeze-task --reboot --keep-screen-blanking
+  )
+  # Append every flag declared in a task's `flags=` metadata (and the
+  # value-companion flags that gate the same tasks). PI_TASK_FLAGS is the
+  # single source of truth populated by pi_task_register.
+  local _tid _tflag
+  local -a _task_flag_tokens=()
+  for _tid in "${PI_TASK_ORDER[@]}"; do
+    [[ -n "${PI_TASK_FLAGS[$_tid]:-}" ]] || continue
+    IFS=',' read -ra _task_flag_tokens <<< "${PI_TASK_FLAGS[$_tid]}"
+    for _tflag in "${_task_flag_tokens[@]}"; do
+      _tflag=${_tflag//[[:space:]]/}
+      [[ -n "$_tflag" ]] && PI_CLI_ACTION_FLAGS+=("$_tflag")
+    done
+  done
+  # Value-companion flags that tune a task but aren't its gate flag, so
+  # they don't appear in PI_TASK_FLAGS. Adding them keeps the TUI gate
+  # correct when only one of these is passed.
+  PI_CLI_ACTION_FLAGS+=(
+    --usb-uas-extra --zram-algo --temp-limit --temp-soft-limit
+    --initial-turbo --docker-buildx-multiarch --docker-cgroupv2
+    --wifi-powersave-off --disable-bluetooth --hailo-hardware
+    --refresh-default-days --refresh-task
+  )
 
   # --freeze-task takes a task id, but at parse_args time the registry
   # is empty so we can't validate. Do it now — fail loud on typos
@@ -1740,16 +1944,35 @@ main() {
   fi
 
   # Serialize concurrent mutating runs (human + update-timer race)
-  # under a flock. Two mutating invocations would otherwise race on
-  # state.json and the backup journal. Held for the rest of the
-  # process lifetime; the kernel releases it on process exit so a
-  # crash never leaves a stale lock file.
+  # under a flock in a root-owned 0700 directory so unprivileged local
+  # users cannot pre-create the lockfile (DoS under fs.protected_regular).
+  # Held for the rest of the process lifetime; the kernel releases it on
+  # process exit so a crash never leaves a stale lock file.
   if [[ $_pi_read_only -eq 0 ]] && command -v flock >/dev/null 2>&1; then
+    local _pi_lock_dir="/run/pi-optimiser"
+    local _pi_lock_file="$_pi_lock_dir/lock"
+    if [[ -L "$_pi_lock_dir" ]]; then
+      ensure_marker_store
+      _pi_lock_dir="$MARKER_DIR"
+      _pi_lock_file="$MARKER_DIR/.lock"
+    elif ! install -d -m 0700 -o root -g root "$_pi_lock_dir" 2>/dev/null; then
+      if [[ -d "$_pi_lock_dir" && ! -L "$_pi_lock_dir" && -O "$_pi_lock_dir" ]]; then
+        chmod 0700 "$_pi_lock_dir" 2>/dev/null || true
+      else
+        ensure_marker_store
+        _pi_lock_dir="$MARKER_DIR"
+        _pi_lock_file="$MARKER_DIR/.lock"
+      fi
+    fi
+    if [[ -L "$_pi_lock_file" ]]; then
+      log_error "Refusing symlink lock file: $_pi_lock_file"
+      exit 1
+    fi
     # shellcheck disable=SC2094  # fd 9 is our lock fd
-    exec 9>/var/lock/pi-optimiser.lock
+    exec 9>"$_pi_lock_file"
     if ! flock -n 9; then
-      log_error "Another pi-optimiser run is in progress (/var/lock/pi-optimiser.lock held)."
-      log_error "If you're sure that's stale, delete it or wait for the other run."
+      log_error "Another pi-optimiser run is in progress ($_pi_lock_file held)."
+      log_error "Wait for the other run to finish before retrying."
       exit 1
     fi
   fi
@@ -1844,6 +2067,15 @@ main() {
         _pi_main_exit 0
       fi
     fi
+  fi
+  # Under --diff, create and export PI_CONFIG_PREVIEW_DIR in the parent
+  # shell before the task loop so subshell calls (`target=$(_pi_config_preview_target ...)`)
+  # share a single preview directory instead of leaking per-subshell temp
+  # dirs and losing the path before pi_diff_flush runs.
+  if [[ $PI_DIFF_MODE -eq 1 && -z "${PI_CONFIG_PREVIEW_DIR:-}" ]]; then
+    PI_CONFIG_PREVIEW_DIR=$(mktemp -d /tmp/pi-optimiser-diff.XXXXXX)
+    chmod 0700 "$PI_CONFIG_PREVIEW_DIR"
+    export PI_CONFIG_PREVIEW_DIR
   fi
   log_info "Starting pi-optimiser version $SCRIPT_VERSION (${#PI_TASK_ORDER[@]} tasks registered)"
 

@@ -10,6 +10,10 @@ case " $* " in
   *' -n '*)
     printf '0000:01:00.0 0200: 1e60:2864\n'  # Hailo-8 vendor/device IDs
     ;;
+  *' -nn '*)
+    printf '0000:00:00.0 PCI bridge [0604]: Broadcom BCM2712 Root Complex [14e4:2712]\n'
+    printf '0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Device 2864 [1e60:2864]\n'
+    ;;
   *)
     printf '0000:00:00.0 PCI bridge: Broadcom BCM2712 Root Complex\n'
     printf '0000:01:00.0 Co-processor: Hailo Technologies Ltd Hailo-8 NPU\n'

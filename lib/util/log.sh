@@ -14,18 +14,28 @@
 init_logging() {
   local log_dir
   log_dir=$(dirname "$LOG_FILE")
+  if [[ -L "$LOG_FILE" ]]; then
+    echo "pi-optimiser: refusing to log to symlink $LOG_FILE" >&2
+    return 0
+  fi
   if [[ ! -d "$log_dir" ]]; then
-    mkdir -p "$log_dir"
+    install -d -m 0755 "$log_dir" 2>/dev/null || mkdir -p "$log_dir"
   fi
-  if [[ ! -f "$LOG_FILE" ]]; then
-    touch "$LOG_FILE"
-  fi
-  if getent group adm >/dev/null 2>&1; then
-    chown root:adm "$LOG_FILE" 2>/dev/null || true
-    chmod 0640 "$LOG_FILE" 2>/dev/null || true
-  else
-    chown root:root "$LOG_FILE" 2>/dev/null || true
-    chmod 0600 "$LOG_FILE" 2>/dev/null || true
+  if [[ ! -e "$LOG_FILE" ]]; then
+    if getent group adm >/dev/null 2>&1; then
+      install -o root -g adm -m 0640 /dev/null "$LOG_FILE" 2>/dev/null \
+        || install -o root -g root -m 0600 /dev/null "$LOG_FILE" 2>/dev/null || true
+    else
+      install -o root -g root -m 0600 /dev/null "$LOG_FILE" 2>/dev/null || true
+    fi
+  elif [[ -f "$LOG_FILE" && ! -L "$LOG_FILE" ]]; then
+    if getent group adm >/dev/null 2>&1; then
+      chown root:adm "$LOG_FILE" 2>/dev/null || true
+      chmod 0640 "$LOG_FILE" 2>/dev/null || true
+    else
+      chown root:root "$LOG_FILE" 2>/dev/null || true
+      chmod 0600 "$LOG_FILE" 2>/dev/null || true
+    fi
   fi
 }
 
@@ -47,16 +57,121 @@ init_logging() {
 # compose a message out of multiple variables before calling log_info.
 log_sanitize() {
   local in=$*
-  # Replace CR/LF/TAB-ish whitespace first with a visible marker.
+  # Replace CR/LF whitespace first with a visible marker.
   in=${in//$'\r\n'/ | }
   in=${in//$'\n'/ | }
   in=${in//$'\r'/ | }
-  # Drop remaining control bytes (NUL, BEL, ESC, etc.) using tr.
-  # LC_ALL=C keeps tr byte-oriented across locales.
-  if [[ "$in" == *$'\x1b'* || "$in" == *$'\x00'* || "$in" == *$'\x07'* ]]; then
-    in=$(LC_ALL=C printf '%s' "$in" | LC_ALL=C tr -d '\000-\010\013-\037\177' 2>/dev/null)
+  # Fast path: printable characters (plus TAB) need no external tools.
+  local _no_tab=${in//$'\t'/}
+  if [[ "$_no_tab" =~ ^[[:print:]]*$ ]]; then
+    printf '%s' "$in"
+    return 0
   fi
-  printf '%s' "$in"
+  # Slow path: single-pass byte-oriented state machine strips 7-bit ANSI
+  # CSI/OSC/ESC, UTF-8 C1 CSI/OSC/controls (\xc2[\x80-\x9f]), raw 8-bit
+  # C1 CSI/OSC/controls (\x80-\x9f), and remaining C0/DEL (except TAB)
+  # while keeping valid printable UTF-8 sequences intact.
+  printf '%s\n' "$in" | LC_ALL=C awk '
+    {
+      s = $0
+      n = length(s)
+      out = ""
+      i = 1
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "\033") {
+          if (i + 1 <= n) {
+            nxt = substr(s, i + 1, 1)
+            if (nxt == "[") {
+              i += 2
+              while (i <= n && substr(s, i, 1) >= "0" && substr(s, i, 1) <= "?") i++
+              while (i <= n && substr(s, i, 1) >= " " && substr(s, i, 1) <= "/") i++
+              if (i <= n && substr(s, i, 1) >= "@" && substr(s, i, 1) <= "~") i++
+              continue
+            }
+            if (nxt == "]") {
+              i += 2
+              while (i <= n) {
+                ch = substr(s, i, 1)
+                if (ch == "\007" || ch == "\234") { i++; break }
+                if (ch == "\033" && i + 1 <= n && substr(s, i + 1, 1) == "\\") { i += 2; break }
+                if (ch == "\302" && i + 1 <= n && substr(s, i + 1, 1) == "\234") { i += 2; break }
+                i++
+              }
+              continue
+            }
+            if (nxt >= "@" && nxt <= "_") {
+              i += 2; continue
+            }
+          }
+          i++; continue
+        }
+        if (c >= "\302" && c <= "\337" && i + 1 <= n) {
+          c2 = substr(s, i + 1, 1)
+          if (c2 >= "\200" && c2 <= "\277") {
+            if (c == "\302" && c2 == "\233") {
+              i += 2
+              while (i <= n && substr(s, i, 1) >= "0" && substr(s, i, 1) <= "?") i++
+              while (i <= n && substr(s, i, 1) >= " " && substr(s, i, 1) <= "/") i++
+              if (i <= n && substr(s, i, 1) >= "@" && substr(s, i, 1) <= "~") i++
+              continue
+            }
+            if (c == "\302" && c2 == "\235") {
+              i += 2
+              while (i <= n) {
+                ch = substr(s, i, 1)
+                if (ch == "\007" || ch == "\234") { i++; break }
+                if (ch == "\033" && i + 1 <= n && substr(s, i + 1, 1) == "\\") { i += 2; break }
+                if (ch == "\302" && i + 1 <= n && substr(s, i + 1, 1) == "\234") { i += 2; break }
+                i++
+              }
+              continue
+            }
+            if (c == "\302" && c2 <= "\237") {
+              i += 2; continue
+            }
+            out = out c c2; i += 2; continue
+          }
+        }
+        if (c >= "\340" && c <= "\357" && i + 2 <= n) {
+          c2 = substr(s, i + 1, 1); c3 = substr(s, i + 2, 1)
+          if (c2 >= "\200" && c2 <= "\277" && c3 >= "\200" && c3 <= "\277") {
+            out = out c c2 c3; i += 3; continue
+          }
+        }
+        if (c >= "\360" && c <= "\364" && i + 3 <= n) {
+          c2 = substr(s, i + 1, 1); c3 = substr(s, i + 2, 1); c4 = substr(s, i + 3, 1)
+          if (c2 >= "\200" && c2 <= "\277" && c3 >= "\200" && c3 <= "\277" && c4 >= "\200" && c4 <= "\277") {
+            out = out c c2 c3 c4; i += 4; continue
+          }
+        }
+        if (c == "\233") {
+          i++
+          while (i <= n && substr(s, i, 1) >= "0" && substr(s, i, 1) <= "?") i++
+          while (i <= n && substr(s, i, 1) >= " " && substr(s, i, 1) <= "/") i++
+          if (i <= n && substr(s, i, 1) >= "@" && substr(s, i, 1) <= "~") i++
+          continue
+        }
+        if (c == "\235") {
+          i++
+          while (i <= n) {
+            ch = substr(s, i, 1)
+            if (ch == "\007" || ch == "\234") { i++; break }
+            if (ch == "\033" && i + 1 <= n && substr(s, i + 1, 1) == "\\") { i += 2; break }
+            if (ch == "\302" && i + 1 <= n && substr(s, i + 1, 1) == "\234") { i += 2; break }
+            i++
+          }
+          continue
+        }
+        if ((c < "\040" && c != "\011") || c == "\177" || (c >= "\200" && c <= "\237")) {
+          i++; continue
+        }
+        out = out c
+        i++
+      }
+      printf "%s", out
+    }
+  '
 }
 
 # Write a log message with level tag to stdout and log file. The
@@ -104,8 +219,23 @@ log_with_level() {
   else
     echo "$message"
   fi
-  if [[ -w "$LOG_FILE" || (! -e "$LOG_FILE" && -w "$(dirname "$LOG_FILE")") ]]; then
+  if [[ -L "$LOG_FILE" ]]; then
+    if [[ -z "${_PI_LOG_SYMLINK_WARNED:-}" ]]; then
+      echo "pi-optimiser: refusing to write to symlink log file $LOG_FILE" >&2
+      _PI_LOG_SYMLINK_WARNED=1
+    fi
+  elif [[ -f "$LOG_FILE" && -w "$LOG_FILE" ]]; then
     echo "$message" >> "$LOG_FILE" 2>/dev/null || true
+  elif [[ ! -e "$LOG_FILE" && -w "$(dirname "$LOG_FILE")" ]]; then
+    if getent group adm >/dev/null 2>&1; then
+      install -o root -g adm -m 0640 /dev/null "$LOG_FILE" 2>/dev/null \
+        || install -m 0600 /dev/null "$LOG_FILE" 2>/dev/null || true
+    else
+      install -m 0600 /dev/null "$LOG_FILE" 2>/dev/null || true
+    fi
+    if [[ -f "$LOG_FILE" && ! -L "$LOG_FILE" && -w "$LOG_FILE" ]]; then
+      echo "$message" >> "$LOG_FILE" 2>/dev/null || true
+    fi
   fi
 }
 

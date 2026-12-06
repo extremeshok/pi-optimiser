@@ -23,8 +23,12 @@ run_node_exporter() {
     return 2
   fi
   ensure_packages prometheus-node-exporter
-  systemctl enable --now prometheus-node-exporter >/dev/null 2>&1 \
-    || log_warn "Unable to enable prometheus-node-exporter"
+  if unit_exists prometheus-node-exporter.service; then
+    systemctl enable --now prometheus-node-exporter >/dev/null 2>&1 \
+      || log_warn "Unable to enable prometheus-node-exporter"
+  else
+    log_warn "prometheus-node-exporter.service not found after install"
+  fi
   log_info "prometheus-node-exporter enabled on port 9100"
   write_json_field "$CONFIG_OPTIMISER_STATE" "network.node_exporter" "enabled"
 }

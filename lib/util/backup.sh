@@ -68,21 +68,155 @@ prune_backups() {
 # already-mutated) content. A fresh per-run copy is created only when no
 # prior .pi-optimiser.* backup exists, which preserves the original file
 # across repeated task runs.
+# Return 0 iff every ancestor directory of $1 is a non-symlink,
+# root-owned, non-world-writable directory (safe to store sibling
+# .pi-optimiser.* backups in place). Non-root runs and user-owned or
+# world-writable trees (e.g. /home/<user>, /tmp) return 1 so backups
+# are isolated under root-owned 0700 $MARKER_DIR/backups/files/.
+_backup_parent_is_root_trusted() {
+  local path=$1
+  [[ ${EUID:-$(id -u)} -eq 0 ]] || return 1
+  [[ "$path" == /* ]] || return 1
+  local dir perm
+  dir=$(dirname "$path")
+  while :; do
+    [[ -d "$dir" && ! -L "$dir" && -O "$dir" ]] || return 1
+    if perm=$(stat -c "%a" "$dir" 2>/dev/null) \
+       || perm=$(stat -f "%Lp" "$dir" 2>/dev/null); then
+      [[ "$perm" =~ ^[0-7]+$ ]] || return 1
+      (( (8#$perm & 2) == 0 )) || return 1
+    else
+      return 1
+    fi
+    [[ "$dir" == "/" ]] && break
+    dir=$(dirname "$dir")
+  done
+  return 0
+}
+
+# Safely back up a regular file inside an untrusted / non-root-owned
+# directory into root-owned 0700 $MARKER_DIR/backups/files/ using
+# O_DIRECTORY|O_NOFOLLOW parent traversal and O_NOFOLLOW source open.
+# Prints "<backup_path>\t<mode_dec>\t<uid>\t<gid>" on stdout.
+_backup_untrusted_file() {
+  local path=$1
+  local files_dir="$MARKER_DIR/backups/files"
+  if [[ -L "$MARKER_DIR/backups" || -L "$files_dir" ]]; then
+    log_warn "backup_file: refusing symlink backup store under $MARKER_DIR/backups"
+    return 1
+  fi
+  install -d -m 0700 "$MARKER_DIR/backups" 2>/dev/null || { mkdir -p "$MARKER_DIR/backups" && chmod 700 "$MARKER_DIR/backups"; }
+  install -d -m 0700 "$files_dir" 2>/dev/null || { mkdir -p "$files_dir" && chmod 700 "$files_dir"; }
+  if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+    chown root:root "$MARKER_DIR/backups" "$files_dir" 2>/dev/null || true
+  fi
+  BACKUP_SRC_PATH="$path" BACKUP_FILES_DIR="$files_dir" run_python <<'PY'
+import os, re, stat, sys, tempfile
+
+src_path = os.environ["BACKUP_SRC_PATH"]
+files_dir = os.environ["BACKUP_FILES_DIR"]
+
+if not src_path.startswith("/") or ".." in src_path.split("/") or os.path.normpath(src_path) != src_path:
+    print(f"invalid path: {src_path}", file=sys.stderr)
+    sys.exit(1)
+
+parent = os.path.dirname(src_path)
+base = os.path.basename(src_path)
+if not base or base in (".", ".."):
+    print(f"invalid basename: {src_path}", file=sys.stderr)
+    sys.exit(1)
+
+dir_flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+cur_fd = os.open("/", dir_flags)
+try:
+    for comp in [p for p in parent.split("/") if p]:
+        next_fd = os.open(comp, dir_flags, dir_fd=cur_fd)
+        os.close(cur_fd)
+        cur_fd = next_fd
+    src_fd = os.open(base, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=cur_fd)
+finally:
+    os.close(cur_fd)
+
+try:
+    st = os.fstat(src_fd)
+    if not stat.S_ISREG(st.st_mode):
+        print(f"refusing non-regular file: {src_path}", file=sys.stderr)
+        sys.exit(1)
+    safe_base = re.sub(r"[^A-Za-z0-9._-]", "_", base)[:48] or "file"
+    dst_fd, dst_path = tempfile.mkstemp(dir=files_dir, prefix=f"{safe_base}.", suffix=".bak")
+    dst_closed = False
+    try:
+        os.fchmod(dst_fd, 0o600)
+        while True:
+            chunk = os.read(src_fd, 65536)
+            if not chunk:
+                break
+            view = memoryview(chunk)
+            while view:
+                written = os.write(dst_fd, view)
+                view = view[written:]
+        os.fsync(dst_fd)
+        os.close(dst_fd)
+        dst_closed = True
+    except BaseException:
+        if not dst_closed:
+            try:
+                os.close(dst_fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(dst_path)
+        except OSError:
+            pass
+        raise
+    print(f"{dst_path}\t{st.st_mode & 0o7777}\t{st.st_uid}\t{st.st_gid}")
+finally:
+    os.close(src_fd)
+PY
+}
+
 backup_file() {
   local path=$1
   # Use -e so we capture symlinks too (a broken symlink still counts as
-  # something the operator may want to restore). Skip if the path is
-  # neither a regular file nor a symlink (device nodes, directories).
+  # something the operator may want to restore in root-owned trees).
+  # Skip if the path is neither a regular file nor a symlink.
   if [[ ! -e "$path" && ! -L "$path" ]]; then
-    return
-  fi
-  if [[ -L "$path" ]]; then
-    : # symlink — handled below via cp -a
-  elif [[ ! -f "$path" ]]; then
-    return
+    return 0
   fi
   if [[ -n ${BACKED_UP[$path]:-} ]]; then
-    return
+    return 0
+  fi
+
+  # Non-root-owned or world-writable parent trees (e.g. /home/<user>/...)
+  # must never receive .pi-optimiser.* files and must refuse symlinks.
+  if ! _backup_parent_is_root_trusted "$path"; then
+    if [[ -L "$path" ]]; then
+      log_warn "backup_file: refusing symlink in non-root directory: $path"
+      return 1
+    fi
+    if [[ ! -f "$path" ]]; then
+      return 0
+    fi
+    local isolated_out backup orig_mode orig_uid orig_gid
+    isolated_out=$(_backup_untrusted_file "$path") || {
+      log_warn "backup_file: failed safe isolated backup for $path"
+      return 1
+    }
+    IFS=$'\t' read -r backup orig_mode orig_uid orig_gid <<< "$isolated_out"
+    if [[ -z "$backup" ]]; then
+      log_warn "backup_file: empty isolated backup path for $path"
+      return 1
+    fi
+    log_info "Created isolated backup $backup"
+    BACKED_UP["$path"]="$backup"
+    _backup_journal_append "$path" "$backup" "$orig_mode" "$orig_uid" "$orig_gid"
+    return 0
+  fi
+
+  if [[ -L "$path" ]]; then
+    : # symlink in root-owned directory (e.g. /etc/localtime) — preserved via cp -aP
+  elif [[ ! -f "$path" ]]; then
+    return 0
   fi
   local backup parent base existing=""
   parent=$(dirname "$path")
@@ -93,13 +227,28 @@ backup_file() {
     existing=$(find "$parent" -maxdepth 1 \( -type f -o -type l \) \
                  -name "${base}.pi-optimiser.*" 2>/dev/null | sort | head -n1)
   fi
+  # Never reuse a symlink backup when backing up a regular file.
+  if [[ -n "$existing" && ! -L "$path" && -L "$existing" ]]; then
+    log_warn "backup_file: ignoring unexpected symlink backup $existing"
+    existing=""
+  fi
   if [[ -n "$existing" ]]; then
     backup=$existing
     log_info "Reusing existing backup $backup (pristine preserved)"
   else
     backup="${path}.pi-optimiser.$(date +%Y%m%d%H%M%S)"
-    # cp -a preserves mode, ownership, timestamps, and symlinks.
-    cp -a "$path" "$backup"
+    if [[ -e "$backup" || -L "$backup" ]]; then
+      local _tmp_bak
+      _tmp_bak=$(mktemp "${path}.pi-optimiser.$(date +%Y%m%d%H%M%S).XXXXXX") || return 1
+      rm -f -- "$_tmp_bak"
+      backup=$_tmp_bak
+    fi
+    if [[ -L "$backup" ]]; then
+      log_warn "backup_file: refusing symlink backup destination $backup"
+      return 1
+    fi
+    # cp -aP preserves mode, ownership, timestamps, and symlinks without dereferencing.
+    cp -aP -- "$path" "$backup"
     log_info "Created backup $backup"
   fi
   BACKED_UP["$path"]="$backup"
@@ -156,8 +305,7 @@ _backup_journal_buffer_path() {
   # Only fork mkdir/chmod/chown once per run — $_PI_BACKUP_DIR_READY
   # is cleared on first successful setup and never reset.
   if [[ -z "${_PI_BACKUP_DIR_READY:-}" ]]; then
-    mkdir -p "$dir"
-    chmod 700 "$dir" 2>/dev/null || true
+    install -d -m 0700 "$dir" 2>/dev/null || { mkdir -p "$dir" && chmod 700 "$dir" 2>/dev/null || true; }
     chown root:root "$dir" 2>/dev/null || true
     _PI_BACKUP_DIR_READY=1
   fi
@@ -205,17 +353,24 @@ _backup_journal_write_line() {
 _backup_journal_append() {
   local original=$1
   local backup=$2
+  local override_mode=${3:-}
+  local override_uid=${4:-}
+  local override_gid=${5:-}
   local task=${CURRENT_TASK:-}
   [[ -z "$task" ]] && return 0
   local buf
   buf=$(_backup_journal_buffer_path "$task")
   BACKUP_JOURNAL_BUFFERS["$task"]=$buf
-  # Capture stat fields from the backup copy (cp -a preserves them, so
-  # this matches the original). Silently fall back to null values on
-  # stat failure — --undo tolerates missing perms in the journal.
+  # Use explicit original stat fields when provided (isolated 0600 root-owned
+  # backups under $MARKER_DIR/backups/files/ must record the original file's
+  # mode/uid/gid so --undo restores user ownership and permissions).
   local mode_val="null" uid_val="null" gid_val="null" is_symlink_val="false"
   local link_target=""
-  if [[ -L "$backup" || -e "$backup" ]]; then
+  if [[ "$override_mode" =~ ^[0-9]+$ && "$override_uid" =~ ^[0-9]+$ && "$override_gid" =~ ^[0-9]+$ ]]; then
+    mode_val=$override_mode
+    uid_val=$override_uid
+    gid_val=$override_gid
+  elif [[ -L "$backup" || -e "$backup" ]]; then
     local stat_out
     # GNU: `stat -c "%a %u %g"`. BSD (macOS, dev hosts): `stat -f "%Lp %u %g"`.
     # Pi is always GNU, but supporting BSD keeps local testing viable.
@@ -279,7 +434,7 @@ _backup_journal_flush() {
   BACKUP_JOURNAL_FILE="$journal" BACKUP_TASK="$task" \
   BACKUP_JOURNAL_BUFFER="$buf" \
   run_python <<'PY' || true
-import json, os
+import json, os, tempfile
 from datetime import datetime, timezone
 journal = os.environ["BACKUP_JOURNAL_FILE"]
 task = os.environ["BACKUP_TASK"]
@@ -331,10 +486,28 @@ with open(buf) as fh:
                 entry["link_target"] = rec["link_target"]
             current["files"].append(entry)
         seen.add(original)
-with open(journal, "w") as fh:
-    json.dump(data, fh, indent=2, sort_keys=True)
-    fh.write("\n")
-os.chmod(journal, 0o600)
+fd, tmp_journal = tempfile.mkstemp(dir=os.path.dirname(journal), prefix=".journal.")
+fd_closed = False
+try:
+    with os.fdopen(fd, "w") as fh:
+        fd_closed = True
+        json.dump(data, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+        fh.flush()
+        os.fchmod(fh.fileno(), 0o600)
+        os.fsync(fh.fileno())
+    os.replace(tmp_journal, journal)
+except BaseException:
+    if not fd_closed:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    try:
+        os.unlink(tmp_journal)
+    except OSError:
+        pass
+    raise
 PY
   rm -f "$buf" 2>/dev/null || true
   unset 'BACKUP_JOURNAL_BUFFERS[$task]'

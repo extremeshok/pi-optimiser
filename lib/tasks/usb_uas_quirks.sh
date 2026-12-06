@@ -97,11 +97,11 @@ _usb_uas_detect() {
 # this run; otherwise a pre-existing quirk (or one for an adapter that
 # happens to be unplugged this boot) is silently dropped.
 _usb_uas_merge() {
-  local existing=$1 detected=$2
+  local uas_existing=$1 detected=$2
   local -A seen=()
   local out="" item
   local -a items=()
-  IFS=',' read -ra items <<< "$existing"
+  IFS=',' read -ra items <<< "$uas_existing"
   local -a more=()
   IFS=',' read -ra more <<< "$detected"
   items+=("${more[@]}")
@@ -139,13 +139,13 @@ run_usb_uas_quirks() {
   # one (cmdline_set_kv replaces by key). cmdline_ensure_token would have
   # appended a second token, and the kernel keeps only the last — silently
   # dropping a pre-existing quirk or one for an unplugged adapter.
-  local existing merged
-  existing=$(cmdline_get_value "usb-storage.quirks" "$CMDLINE_FILE" 2>/dev/null || true)
-  merged=$(_usb_uas_merge "$existing" "$quirks")
+  local uas_existing merged
+  uas_existing=$(cmdline_get_value "usb-storage.quirks" "$CMDLINE_FILE" 2>/dev/null || true)
+  merged=$(_usb_uas_merge "$uas_existing" "$quirks")
   local rc=0
   cmdline_set_kv "usb-storage.quirks" "$merged" "$CMDLINE_FILE" || rc=$?
   case $rc in
-    0) log_info "Applied usb-storage.quirks=$merged (reboot required)" ;;
+    0) log_info "Applied usb-storage.quirks=$merged. Reboot required for USB quirks to take effect." ;;
     1) log_info "usb-storage.quirks=$merged already present in cmdline.txt" ;;
     *) log_warn "Failed to write USB quirks to cmdline.txt"; return 1 ;;
   esac
@@ -158,8 +158,8 @@ pi_preview_usb_uas_quirks() {
   quirks=$(_usb_uas_detect)
   [[ -z "$quirks" ]] && return 0
   local target=${CMDLINE_FILE:-/boot/firmware/cmdline.txt}
-  local existing merged
-  existing=$(cmdline_get_value "usb-storage.quirks" "$target" 2>/dev/null || true)
-  merged=$(_usb_uas_merge "$existing" "$quirks")
+  local uas_existing merged
+  uas_existing=$(cmdline_get_value "usb-storage.quirks" "$target" 2>/dev/null || true)
+  merged=$(_usb_uas_merge "$uas_existing" "$quirks")
   cmdline_set_kv "usb-storage.quirks" "$merged" "$target" >/dev/null 2>&1 || true
 }

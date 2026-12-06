@@ -22,18 +22,19 @@ pi_sshd_effective_port() {
   if command -v sshd >/dev/null 2>&1; then
     # `sshd -T` prints the fully-merged effective config with lowercased
     # keys; the first `port N` line is the primary listen port. It exits
-    # non-zero on a fatal config error, in which case awk yields nothing
-    # and we fall through to the file scan.
-    port=$(sshd -T 2>/dev/null | awk '/^port[[:space:]]+[0-9]+/{print $2; exit}')
+    # non-zero on a fatal config error, and awk's early `exit` can send
+    # SIGPIPE (141) to `sshd -T` under `set -o pipefail`; swallow both
+    # so we fall through cleanly to the file scan.
+    port=$(sshd -T 2>/dev/null | awk '/^port[[:space:]]+[0-9]+/{print $2; exit}' || true)
   fi
   if [[ -z $port && -r /etc/ssh/sshd_config ]]; then
-    port=$(awk '/^[[:space:]]*[Pp]ort[[:space:]]+[0-9]+/{print $2; exit}' /etc/ssh/sshd_config 2>/dev/null)
+    port=$(awk '/^[[:space:]]*[Pp]ort[[:space:]]+[0-9]+/{print $2; exit}' /etc/ssh/sshd_config 2>/dev/null || true)
   fi
   if [[ -z $port ]]; then
     local dropin
     for dropin in /etc/ssh/sshd_config.d/*.conf; do
       [[ -r $dropin ]] || continue
-      port=$(awk '/^[[:space:]]*[Pp]ort[[:space:]]+[0-9]+/{print $2; exit}' "$dropin" 2>/dev/null)
+      port=$(awk '/^[[:space:]]*[Pp]ort[[:space:]]+[0-9]+/{print $2; exit}' "$dropin" 2>/dev/null || true)
       [[ -n $port ]] && break
     done
   fi

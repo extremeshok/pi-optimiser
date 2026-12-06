@@ -31,12 +31,17 @@ run_pi_connect() {
     pi_skip_reason "not requested"
     return 2
   fi
-  # Headless-only variant when no display is connected. Autodetect by
-  # checking whether a drm connector reports "connected"; default to
-  # the full package otherwise so desktop users get the tray icon too.
-  local pkg=rpi-connect
-  if ! grep -qli connected /sys/class/drm/card*-HDMI*/status 2>/dev/null; then
-    pkg=rpi-connect-lite
+  # Choose full rpi-connect when a desktop compositor/session is installed
+  # (labwc, wayfire, lxsession, startx) OR an HDMI display is connected, so
+  # SSH installs on Desktop images still get screen-sharing + tray support.
+  # Fall back to rpi-connect-lite on truly headless Lite images.
+  local pkg=rpi-connect-lite
+  if grep -qli connected /sys/class/drm/card*-HDMI*/status 2>/dev/null \
+     || command -v labwc >/dev/null 2>&1 \
+     || command -v wayfire >/dev/null 2>&1 \
+     || command -v lxsession >/dev/null 2>&1 \
+     || command -v startx >/dev/null 2>&1; then
+    pkg=rpi-connect
   fi
   if ! ensure_packages "$pkg"; then
     log_warn "Failed to install $pkg"
@@ -53,6 +58,6 @@ run_pi_connect() {
   if [[ -n "$target_user" ]] && command -v loginctl >/dev/null 2>&1; then
     loginctl enable-linger "$target_user" >/dev/null 2>&1 || true
   fi
-  log_info "Installed $pkg; run 'rpi-connect signin' as the user to pair with connect.raspberrypi.com"
+  log_info "Installed $pkg; run 'rpi-connect on' then 'rpi-connect signin' as the user to enable and pair with connect.raspberrypi.com"
   write_json_field "$CONFIG_OPTIMISER_STATE" "integrations.pi_connect" "$pkg"
 }

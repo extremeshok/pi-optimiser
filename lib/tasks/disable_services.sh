@@ -26,7 +26,9 @@ run_disable_services() {
     triggerhappy.service
     bluetooth.service
     hciuart.service
+    avahi-daemon.socket
     avahi-daemon.service
+    ModemManager.service
     cups.service
   )
   local unit

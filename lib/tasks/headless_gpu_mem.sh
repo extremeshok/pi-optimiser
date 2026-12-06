@@ -49,7 +49,7 @@ run_headless_gpu_mem() {
   local rc=0
   ensure_config_key_value "gpu_mem=16" "$CONFIG_TXT_FILE" || rc=$?
   case $rc in
-    0) log_info "Set gpu_mem=16 in config.txt (reclaims ~50-240 MB for the CPU)" ;;
+    0) log_info "Set gpu_mem=16 in config.txt (reclaims ~50-240 MB for the CPU). Reboot required for GPU memory split to take effect." ;;
     1) log_info "gpu_mem=16 already set" ;;
     *) log_warn "Failed to set gpu_mem=16"; return 1 ;;
   esac

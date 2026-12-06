@@ -16,6 +16,12 @@ case "${1:-}" in
     esac ;;
   get_config)           printf '# stub\narm_boost=1\n' ;;
   bootloader_version)   printf '2024/01/01 00:00:00\n' ;;
+  pmic_read_adc)
+    printf '  VDD_CORE_A current(7)=2.50000000A\n'
+    printf '  VDD_CORE_V volt(15)=0.88000000V\n'
+    printf '     EXT5V_V volt(24)=5.11000000V\n'
+    printf '      BATT_V volt(25)=0.00500000V\n'
+    ;;
   *)                    printf 'vcgencmd: stub (%s)\n' "$*" ;;
 esac
 exit 0

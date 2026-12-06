@@ -1,6 +1,6 @@
 # >>> pi-task
 # id: unattended
-# version: 1.1.1
+# version: 1.2.0
 # description: Auto-install security updates every 6 hours
 # category: system
 # default_enabled: 1
@@ -10,7 +10,7 @@
 pi_task_register unattended \
   description="Auto-install security updates every 6 hours" \
   category=system \
-  version=1.1.1 \
+  version=1.2.0 \
   default_enabled=1
 
 run_unattended() {
@@ -31,14 +31,26 @@ run_unattended() {
       return 2
     fi
   fi
+
+  # 32-bit Raspbian publishes security fixes directly in the main
+  # codename suite rather than a separate <codename>-security suite.
+  local raspbian_origin_line=""
+  local apt_policy=""
+  if command -v apt-cache >/dev/null 2>&1; then
+    apt_policy=$(apt-cache policy 2>/dev/null || true)
+  fi
+  if [[ "${OS_ID,,}" == "raspbian" || "$apt_policy" == *"o=Raspbian"* ]]; then
+    raspbian_origin_line=$'\n'"        \"origin=Raspbian,codename=${codename}\";"
+  fi
+
   # record_created is edit-safe: if the file already exists it falls
   # back to backup_file, so --undo restores the prior content instead
   # of deleting it.
   record_created "$UNATTENDED_CONF_FILE"
-  cat <<CFG > "$UNATTENDED_CONF_FILE"
+  _pi_atomic_write "$UNATTENDED_CONF_FILE" <<CFG
 Unattended-Upgrade::Origins-Pattern {
         "origin=${os_origin},codename=${codename}-security";
-        "origin=Debian,codename=${codename}-security";
+        "origin=Debian,codename=${codename}-security";${raspbian_origin_line}
         "origin=Raspberry Pi Foundation,codename=${codename}";
 };
 Unattended-Upgrade::Package-Blacklist {};
@@ -48,6 +60,8 @@ Unattended-Upgrade::MinimalSteps "true";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
 CFG
+  chmod 0644 "$UNATTENDED_CONF_FILE" 2>/dev/null || true
+
   # Hardening rationale:
   #   - unattended-upgrade needs /var/lib/dpkg, /var/cache/apt,
   #     /var/log/unattended-upgrades and must invoke dpkg/apt hooks, so
@@ -57,6 +71,9 @@ CFG
   #   - NoNewPrivileges: intentionally NOT set — dpkg triggers may call
   #     helpers that legitimately need setuid (e.g. /usr/bin/sudo postinst
   #     chmod 4755). Forcing it would break some postinst scripts.
+  #   - ExecStartPre=-/usr/bin/apt-get update -qq refreshes APT lists
+  #     even when apt-daily.timer is masked; the leading '-' keeps offline
+  #     runs from marking the unit failed.
   write_systemd_unit "$UNATTENDED_SERVICE" <<CFG
 [Unit]
 Description=Run unattended-upgrades (pi-optimiser)
@@ -66,6 +83,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+ExecStartPre=-/usr/bin/apt-get update -qq
 ExecStart=${uu_bin} --quiet
 SuccessExitStatus=0 2
 PrivateTmp=true
@@ -92,5 +110,9 @@ Persistent=true
 WantedBy=timers.target
 CFG
   pi_daemon_reload_now
-  systemctl enable --now pi-unattended-upgrades.timer >/dev/null 2>&1 || log_warn "Could not enable pi-unattended-upgrades.timer"
+  if unit_exists pi-unattended-upgrades.timer; then
+    systemctl enable --now pi-unattended-upgrades.timer >/dev/null 2>&1 || log_warn "Could not enable pi-unattended-upgrades.timer"
+  else
+    log_warn "pi-unattended-upgrades.timer not found after daemon-reload"
+  fi
 }

@@ -45,8 +45,12 @@ CFG
   # manual sysfs loop below already applies the setting for the
   # current boot. The unit exists to re-apply on every subsequent
   # boot via multi-user.target.
-  if ! systemctl enable pi-optimiser-cpu-governor.service >/dev/null 2>&1; then
-    log_warn "Unable to enable pi-optimiser-cpu-governor.service"
+  if unit_exists pi-optimiser-cpu-governor.service; then
+    if ! systemctl enable pi-optimiser-cpu-governor.service >/dev/null 2>&1; then
+      log_warn "Unable to enable pi-optimiser-cpu-governor.service"
+    fi
+  else
+    log_warn "pi-optimiser-cpu-governor.service not found after daemon-reload"
   fi
 
   local g changed=0

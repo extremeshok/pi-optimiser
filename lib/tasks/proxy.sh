@@ -139,10 +139,12 @@ EOF
   local default_link=/etc/nginx/sites-enabled/default
   local default_target="" default_backup=""
   if [[ -L "$default_link" ]]; then
+    backup_file "$default_link"
     default_target=$(readlink "$default_link")
   elif [[ -f "$default_link" ]]; then
+    backup_file "$default_link"
     # Regular file (not a symlink). Stash contents somewhere we can
-    # restore from, since we're about to rm the original.
+    # restore from if nginx -t fails before we finish.
     default_backup="${default_link}.pi-optimiser.$(date +%Y%m%d%H%M%S)"
     cp -a "$default_link" "$default_backup"
     default_target="regular-file:$default_backup"
@@ -172,11 +174,13 @@ EOF
   fi
 
   # nginx accepted the config — the backup copy of the pre-change
-  # default is no longer needed. Leave it in place so --undo can
-  # restore it if the operator changes their mind later.
-
-  systemctl enable --now nginx >/dev/null 2>&1 || log_warn "Unable to enable nginx service"
-  systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || log_warn "Unable to reload nginx"
+  # default is recorded via backup_file so --undo can restore it.
+  if unit_exists nginx.service; then
+    systemctl enable --now nginx >/dev/null 2>&1 || log_warn "Unable to enable nginx service"
+    systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || log_warn "Unable to reload nginx"
+  else
+    log_warn "nginx.service not found after install"
+  fi
   write_json_field "$CONFIG_OPTIMISER_STATE" "proxy.backend" "$PROXY_BACKEND"
   log_info "Proxy configured to $(_proxy_redact_url "$PROXY_BACKEND")"
 }

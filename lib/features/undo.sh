@@ -22,6 +22,10 @@ pi_undo_task() {
     return 1
   fi
   local journal="$MARKER_DIR/backups/${task}.json"
+  if [[ -L "$journal" ]]; then
+    log_error "--undo: refusing symlink journal at $journal"
+    return 1
+  fi
   if [[ ! -f "$journal" ]]; then
     # A task can complete without making file changes (the desired
     # state already matched, or it only wrote new files). In that case
@@ -68,9 +72,45 @@ PY
     esac
   fi
 
-  # Capture the Python output so the shell can react to "REMOVED"
-  # lines by disabling systemd units and reloading the daemon. Tee to
-  # stdout so operators still see per-file results live.
+  # Phase 1: stop and disable any created systemd unit files BEFORE
+  # deleting them so systemd can still read each unit's [Install]
+  # section and tear down its enable symlinks cleanly.
+  local _pre_units _pre_path _pre_unit
+  _pre_units=$(JOURNAL="$journal" run_python <<'PY' || true
+import json, os
+try:
+    with open(os.environ["JOURNAL"]) as fh:
+        data = json.load(fh)
+except Exception:
+    raise SystemExit(0)
+runs = data.get("runs", [])
+if not runs:
+    raise SystemExit(0)
+for entry in runs[-1].get("files", []):
+    if not entry.get("created"):
+        continue
+    p = entry.get("original")
+    if (isinstance(p, str) and p.startswith("/etc/systemd/system/")
+            and ".." not in p.split("/") and os.path.normpath(p) == p
+            and os.path.lexists(p)):
+        print(p)
+PY
+  )
+  while IFS= read -r _pre_path; do
+    [[ -z "$_pre_path" ]] && continue
+    case "$_pre_path" in
+      /etc/systemd/system/*.service|/etc/systemd/system/*.timer|/etc/systemd/system/*.socket|/etc/systemd/system/*.path|/etc/systemd/system/*.mount)
+        _pre_unit=$(basename "$_pre_path")
+        if declare -F unit_exists >/dev/null 2>&1 && unit_exists "$_pre_unit"; then
+          systemctl disable --now "$_pre_unit" >/dev/null 2>&1 || true
+        fi
+        ;;
+    esac
+  done <<< "$_pre_units"
+
+  # Phase 2: remove created files and restore backed-up edits. Capture
+  # the Python output so the shell can trigger daemon-reload and parse
+  # SUMMARY counts.
   #
   # Defence-in-depth: the journal is root:root 0600, but we still
   # refuse to act on an `original` path that isn't absolute or that
@@ -79,7 +119,8 @@ PY
   # the traversal. Same guard for `backup`.
   local _undo_out
   _undo_out=$(JOURNAL="$journal" run_python <<'PY'
-import json, os, shutil, sys
+import errno, json, os, secrets, stat, sys
+
 journal_path = os.environ["JOURNAL"]
 with open(journal_path) as fh:
     data = json.load(fh)
@@ -94,27 +135,152 @@ missing = 0
 rejected = 0
 failed = 0
 
+DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+FILE_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+class _RejectError(Exception):
+    pass
+
+
 def _safe_path(p):
     """Reject traversal / relative paths in journal entries. Returns
-    the path unchanged when safe, or None when unsafe.
-    Defence-in-depth only; the journal is root:root 0600 in normal use."""
+    the path unchanged when safe, or None when unsafe."""
     if not isinstance(p, str) or not p:
         return None
-    if not p.startswith("/"):
+    if not p.startswith("/") or p == "/":
         return None
-    # Any `..` segment is rejected outright — rules out /../etc/passwd,
-    # /etc/foo/../../shadow, etc. os.path.normpath would resolve these
-    # to the same file but accepting traversal forms lets a tampered
-    # journal hide intent from audit logs.
+    if "\x00" in p:
+        return None
     if ".." in p.split("/"):
         return None
-    # Require canonical form — no doubled slashes, no trailing slash
-    # (except on "/", which is never a valid target here). A benign
-    # operator-typed path like /etc/foo will normalise to itself; a
-    # crafted /etc/foo//../bar will differ and be rejected.
     if os.path.normpath(p) != p:
         return None
     return p
+
+
+def _replace_at(src_name, dst_name, dfd):
+    if os.replace in os.supports_dir_fd:
+        os.replace(src_name, dst_name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    else:
+        os.rename(src_name, dst_name, src_dir_fd=dfd, dst_dir_fd=dfd)
+
+
+def _open_parent_dir_nofollow(abs_path):
+    """Walk parent components from '/' with O_RDONLY | O_DIRECTORY | O_NOFOLLOW.
+    Refuses any symlink component. Returns (dir_fd, basename, non_root_owner)."""
+    parent = os.path.dirname(abs_path)
+    base = os.path.basename(abs_path)
+    if not base or base in (".", ".."):
+        raise _RejectError("invalid target basename")
+    cur_fd = os.open("/", DIR_OPEN_FLAGS)
+    non_root_owner = None
+    try:
+        for comp in [p for p in parent.split("/") if p]:
+            try:
+                next_fd = os.open(comp, DIR_OPEN_FLAGS, dir_fd=cur_fd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise _RejectError(f"symlink or non-directory component '{comp}'") from exc
+                raise
+            os.close(cur_fd)
+            cur_fd = next_fd
+            st = os.fstat(cur_fd)
+            if st.st_uid != 0:
+                non_root_owner = (st.st_uid, st.st_gid)
+        return cur_fd, base, non_root_owner
+    except BaseException:
+        os.close(cur_fd)
+        raise
+
+
+def _run_as_dir_owner(drop_owner, fn):
+    """Execute fn() directly when root-owned or non-root, or inside a
+    privilege-dropped child process when running as root on a non-root dir."""
+    if os.geteuid() != 0 or drop_owner is None:
+        return fn()
+    drop_uid, drop_gid = drop_owner
+    r_fd, w_fd = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r_fd)
+        try:
+            os.setgroups([])
+            os.setgid(drop_gid)
+            os.setuid(drop_uid)
+            res = fn()
+            if res is not None:
+                os.write(w_fd, ("OK:" + str(res)).encode("utf-8"))
+            os.close(w_fd)
+            os._exit(0)
+        except _RejectError as exc:
+            try:
+                os.write(w_fd, ("REJECT:" + str(exc)).encode("utf-8"))
+            except OSError:
+                pass
+            os.close(w_fd)
+            os._exit(2)
+        except BaseException as exc:
+            try:
+                os.write(w_fd, ("FAIL:" + str(exc)).encode("utf-8"))
+            except OSError:
+                pass
+            os.close(w_fd)
+            os._exit(1)
+    os.close(w_fd)
+    chunks = []
+    try:
+        while True:
+            buf = os.read(r_fd, 4096)
+            if not buf:
+                break
+            chunks.append(buf)
+    finally:
+        os.close(r_fd)
+    _, status = os.waitpid(pid, 0)
+    msg = b"".join(chunks).decode("utf-8", errors="replace")
+    if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0:
+        return msg[3:] if msg.startswith("OK:") else None
+    if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 2:
+        raise _RejectError(msg[7:] if msg.startswith("REJECT:") else (msg or "rejected"))
+    err_detail = msg[5:] if msg.startswith("FAIL:") else (msg or f"helper exited status {status}")
+    raise OSError(err_detail)
+
+
+def _read_backup_nofollow(abs_backup):
+    """Read regular backup bytes and stat via O_DIRECTORY|O_NOFOLLOW + O_NOFOLLOW."""
+    dfd, base, _ = _open_parent_dir_nofollow(abs_backup)
+    try:
+        try:
+            fd = os.open(base, os.O_RDONLY | FILE_NOFOLLOW, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise _RejectError("backup path is a symlink") from exc
+            raise
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise _RejectError("backup path is not a regular file")
+            parts = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                parts.append(chunk)
+            return b"".join(parts), st
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dfd)
+
+
+def _read_symlink_backup(abs_backup):
+    dfd, base, _ = _open_parent_dir_nofollow(abs_backup)
+    try:
+        return os.readlink(base, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+
 
 for entry in last.get("files", []):
     original = entry.get("original")
@@ -125,21 +291,41 @@ for entry in last.get("files", []):
         print(f"REJECT\t{original}\tunsafe path")
         rejected += 1
         continue
-    # "created" record — task wrote a brand-new file, so --undo deletes
-    # it. A file that was already removed by hand is not a failure; a
-    # missing create record is logged to stderr but doesn't fail undo.
+
     if entry.get("created"):
         try:
-            if os.path.lexists(safe_original):
-                os.remove(safe_original)
+            try:
+                dfd, base, non_root_owner = _open_parent_dir_nofollow(safe_original)
+            except FileNotFoundError:
+                print(f"GONE\t{safe_original}")
+                continue
+            try:
+                def _do_unlink():
+                    try:
+                        st = os.lstat(base, dir_fd=dfd)
+                    except FileNotFoundError:
+                        return "GONE"
+                    if non_root_owner is not None and stat.S_ISLNK(st.st_mode):
+                        raise _RejectError("created target in non-root dir is a symlink")
+                    os.unlink(base, dir_fd=dfd)
+                    return "REMOVED"
+
+                outcome = _run_as_dir_owner(non_root_owner, _do_unlink)
+            finally:
+                os.close(dfd)
+            if outcome == "GONE":
+                print(f"GONE\t{safe_original}")
+            else:
                 print(f"REMOVED\t{safe_original}")
                 removed += 1
-            else:
-                print(f"GONE\t{safe_original}")
+        except _RejectError as exc:
+            print(f"REJECT\t{safe_original}\t{exc}")
+            rejected += 1
         except Exception as e:
             print(f"FAIL\t{safe_original}\t{e}")
             failed += 1
         continue
+
     backup = entry.get("backup")
     if not backup:
         continue
@@ -148,40 +334,100 @@ for entry in last.get("files", []):
         print(f"REJECT\t{backup}\tunsafe backup path")
         rejected += 1
         continue
-    # Use lexists so we detect a broken symlink backup too.
     if not os.path.lexists(safe_backup):
         print(f"MISSING\t{safe_backup}")
         missing += 1
         continue
+
     try:
         if entry.get("is_symlink"):
-            # Re-create the symlink atomically. Older journals without
-            # link_target fall back to reading the backup directly.
-            target = entry.get("link_target") or os.readlink(safe_backup)
-            if os.path.lexists(safe_original):
-                os.remove(safe_original)
-            os.symlink(target, safe_original)
+            target = entry.get("link_target") or _read_symlink_backup(safe_backup)
+            dfd, base, non_root_owner = _open_parent_dir_nofollow(safe_original)
+            try:
+                def _do_restore_symlink():
+                    tmp_link = f".pi-optimiser-undo.{secrets.token_hex(8)}"
+                    os.symlink(target, tmp_link, dir_fd=dfd)
+                    try:
+                        _replace_at(tmp_link, base, dfd)
+                    except BaseException:
+                        try:
+                            os.unlink(tmp_link, dir_fd=dfd)
+                        except OSError:
+                            pass
+                        raise
+
+                _run_as_dir_owner(non_root_owner, _do_restore_symlink)
+            finally:
+                os.close(dfd)
         else:
-            # copy2 preserves mtime but drops ownership — reapply mode,
-            # uid, and gid from the journal afterwards so --undo fully
-            # re-establishes the pristine state. Tolerate owner/mode
-            # failures on exotic filesystems (e.g. FAT under /boot).
-            shutil.copy2(safe_backup, safe_original)
+            payload, bak_st = _read_backup_nofollow(safe_backup)
             mode = entry.get("mode")
+            if mode is None:
+                mode = bak_st.st_mode & 0o7777
             uid = entry.get("uid")
             gid = entry.get("gid")
-            if mode is not None:
-                try:
-                    os.chmod(safe_original, mode)
-                except OSError:
-                    pass
-            if uid is not None and gid is not None:
-                try:
-                    os.chown(safe_original, uid, gid)
-                except (OSError, PermissionError):
-                    pass
+            dfd, base, non_root_owner = _open_parent_dir_nofollow(safe_original)
+            try:
+                def _do_restore_file():
+                    try:
+                        cur_st = os.lstat(base, dir_fd=dfd)
+                        if stat.S_ISLNK(cur_st.st_mode):
+                            raise _RejectError("target is a symlink")
+                    except FileNotFoundError:
+                        pass
+                    tmp_name = f".pi-optimiser-undo.{secrets.token_hex(8)}"
+                    open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | FILE_NOFOLLOW
+                    fd = os.open(tmp_name, open_flags, 0o600, dir_fd=dfd)
+                    fd_closed = False
+                    try:
+                        view = memoryview(payload)
+                        while view:
+                            written = os.write(fd, view)
+                            view = view[written:]
+                        if non_root_owner is None and uid is not None and gid is not None:
+                            try:
+                                os.fchown(fd, int(uid), int(gid))
+                            except (OSError, PermissionError):
+                                pass
+                        if mode is not None:
+                            try:
+                                os.fchmod(fd, int(mode) & 0o7777)
+                            except OSError:
+                                pass
+                        os.fsync(fd)
+                        os.close(fd)
+                        fd_closed = True
+                        try:
+                            cur_st = os.lstat(base, dir_fd=dfd)
+                            if stat.S_ISLNK(cur_st.st_mode):
+                                raise _RejectError("target became a symlink")
+                        except FileNotFoundError:
+                            pass
+                        _replace_at(tmp_name, base, dfd)
+                    except BaseException:
+                        if not fd_closed:
+                            try:
+                                os.close(fd)
+                            except OSError:
+                                pass
+                        try:
+                            os.unlink(tmp_name, dir_fd=dfd)
+                        except OSError:
+                            pass
+                        raise
+                    try:
+                        os.fsync(dfd)
+                    except OSError:
+                        pass
+
+                _run_as_dir_owner(non_root_owner, _do_restore_file)
+            finally:
+                os.close(dfd)
         print(f"RESTORED\t{safe_original}\t<-\t{safe_backup}")
         restored += 1
+    except _RejectError as exc:
+        print(f"REJECT\t{safe_original}\t{exc}")
+        rejected += 1
     except Exception as e:
         print(f"FAIL\t{safe_original}\t{e}")
         failed += 1
@@ -190,17 +436,16 @@ PY
   ) || { log_error "undo: journal parse failed"; return 1; }
   printf '%s\n' "$_undo_out"
 
-  # Systemd housekeeping: for every REMOVED line whose path is a unit
-  # under /etc/systemd/ we stop + disable the unit before deletion
-  # (the rm has already happened, but disable+daemon-reload is still
-  # needed to drop the enable symlinks + tell systemd the unit is
-  # gone). Drop-in directories get a plain daemon-reload.
+  # Phase 3: systemd housekeeping after files are removed/restored.
+  # Created unit files were already stopped and disabled in Phase 1
+  # before deletion; now reload the daemon if any file under
+  # /etc/systemd/ was removed or restored.
   #
   # Also parse the SUMMARY line so missing/rejected/failed entries
   # surface as a non-zero exit. A silent "no backup, no restore" used
   # to sail through with exit 0 — operators would think the rollback
   # succeeded when nothing had actually been touched.
-  local _reload_needed=0 _line _path _unit
+  local _reload_needed=0 _line _path
   local _summary_line="" _rc=0
   while IFS= read -r _line; do
     [[ -z "$_line" ]] && continue
@@ -208,17 +453,16 @@ PY
       REMOVED$'\t'*)
         _path=${_line#REMOVED$'\t'}
         case "$_path" in
-          /etc/systemd/system/*.service|/etc/systemd/system/*.timer|/etc/systemd/system/*.socket|/etc/systemd/system/*.path|/etc/systemd/system/*.mount)
-            _unit=$(basename "$_path")
-            systemctl disable --now "$_unit" >/dev/null 2>&1 || true
+          /etc/systemd/*)
             _reload_needed=1
             ;;
+        esac
+        ;;
+      RESTORED$'\t'*)
+        _path=${_line#RESTORED$'\t'}
+        _path=${_path%%$'\t'*}
+        case "$_path" in
           /etc/systemd/*)
-            # Anything under /etc/systemd — unit file, drop-in dir,
-            # journald.conf.d/, system.conf.d/, resolved.conf.d/, etc.
-            # The *.service/*.timer branch above already handled enable
-            # bookkeeping; here we just need a daemon-reload so the
-            # dropped snippet stops taking effect immediately.
             _reload_needed=1
             ;;
         esac
@@ -229,7 +473,11 @@ PY
     esac
   done <<< "$_undo_out"
   if (( _reload_needed == 1 )); then
-    systemctl daemon-reload >/dev/null 2>&1 || true
+    if declare -F pi_daemon_reload_now >/dev/null 2>&1; then
+      pi_daemon_reload_now
+    elif command -v systemctl >/dev/null 2>&1; then
+      systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
   fi
 
   # Parse the SUMMARY line for missing/failed/rejected counts. These
